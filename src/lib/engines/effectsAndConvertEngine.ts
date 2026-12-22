@@ -220,6 +220,61 @@ export async function removeSolidBackground(
   return { ...res, previewType: 'image' };
 }
 
+export async function removeBackgroundAi(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<MediaOutput> {
+  onProgress?.(5);
+  const { removeBackground } = await import('@imgly/background-removal');
+  const resultBlob = await removeBackground(file, {
+    progress: (_key: string, current: number, total: number) => {
+      if (total > 0) {
+        onProgress?.(Math.min(95, Math.max(10, Math.round((current / total) * 90))));
+      }
+    }
+  });
+  onProgress?.(100);
+  return {
+    blob: resultBlob,
+    filename: `${stripExt(file.name)}_ai_nobg.png`,
+    originalSize: file.size,
+    previewUrl: URL.createObjectURL(resultBlob),
+    previewType: 'image',
+    summary: `Removed background using local AI model (${formatBytes(file.size)} -> ${formatBytes(resultBlob.size)}).`
+  };
+}
+
+export async function applyImageOverlayBatch(
+  files: File[],
+  overlayFile: File,
+  position: 'center' | 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left',
+  scalePct: number,
+  opacity: number,
+  onProgress?: (pct: number) => void
+): Promise<MediaOutput> {
+  if (files.length === 1) {
+    return applyImageOverlay(files[0], overlayFile, position, scalePct, opacity, onProgress);
+  }
+  const zip = new JSZip();
+  const gallery: { url: string; label: string }[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const res = await applyImageOverlay(files[i], overlayFile, position, scalePct, opacity);
+    if (res.blob && res.filename) {
+      zip.file(res.filename, res.blob);
+      if (i < 16 && res.previewUrl) gallery.push({ url: res.previewUrl, label: res.filename });
+    }
+    onProgress?.(Math.round(((i + 1) / files.length) * 90));
+  }
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  onProgress?.(100);
+  return {
+    blob: zipBlob,
+    filename: 'watermarked_batch.zip',
+    gallery,
+    summary: `Applied watermark to ${files.length} files (${formatBytes(zipBlob.size)} ZIP).`
+  };
+}
+
 export async function applyImageOverlay(
   file: File,
   overlayFile: File,
@@ -410,6 +465,42 @@ export async function compressStaticImage(
     previewUrl: URL.createObjectURL(blob),
     previewType: 'image',
     summary: `${formatBytes(file.size)} -> ${formatBytes(blob.size)} (${saved >= 0 ? `${saved}% smaller` : 're-encoded'}).`
+  };
+}
+
+export async function compressImagesBatch(
+  files: File[],
+  format: 'image/jpeg' | 'image/webp' | 'image/png',
+  quality: number,
+  onProgress?: (pct: number) => void
+): Promise<MediaOutput> {
+  if (files.length === 1) {
+    onProgress?.(100);
+    return compressStaticImage(files[0], format, quality);
+  }
+  const zip = new JSZip();
+  const gallery: { url: string; label: string }[] = [];
+  let totalOrig = 0;
+  let totalOut = 0;
+  for (let i = 0; i < files.length; i++) {
+    const res = await compressStaticImage(files[i], format, quality);
+    totalOrig += files[i].size;
+    if (res.blob && res.filename) {
+      totalOut += res.blob.size;
+      zip.file(res.filename, res.blob);
+      if (i < 16 && res.previewUrl) gallery.push({ url: res.previewUrl, label: res.filename });
+    }
+    onProgress?.(Math.round(((i + 1) / files.length) * 90));
+  }
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  onProgress?.(100);
+  const saved = Math.round((1 - totalOut / Math.max(1, totalOrig)) * 100);
+  return {
+    blob: zipBlob,
+    filename: 'compressed_images.zip',
+    originalSize: totalOrig,
+    gallery,
+    summary: `Compressed ${files.length} images (${formatBytes(totalOrig)} -> ${formatBytes(totalOut)}, ${saved >= 0 ? `${saved}% smaller` : 're-encoded'}).`
   };
 }
 

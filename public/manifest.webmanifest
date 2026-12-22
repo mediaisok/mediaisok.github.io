@@ -1,0 +1,17 @@
+{
+  "name": "mediaisok. | Client-Side Media Suite",
+  "short_name": "mediaisok",
+  "description": "63 GIF, image, video, audio, and text tools running 100% locally in your browser.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

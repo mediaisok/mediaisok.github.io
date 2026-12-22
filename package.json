@@ -9,15 +9,21 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
+    "@imgly/background-removal": "^1.7.0",
     "gifenc": "^1.0.3",
     "gifuct-js": "^2.1.2",
     "heic2any": "^0.0.4",
     "jsbarcode": "^3.11.6",
+    "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
     "lucide-react": "^0.511.0",
+    "mp4-muxer": "^5.2.2",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "tesseract.js": "^7.0.0",
+    "upng-js": "^2.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",

@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Download,
   CheckCircle2,
   Copy,
@@ -8,85 +9,72 @@ import {
   Loader2,
   Trash2
 } from 'lucide-react';
-import type { MediaOutput, ToolDefinition } from '../types/tools';
+import type { MediaOutput, ToolDefinition, ToolId } from '../types/tools';
 import { DropZone } from './DropZone';
-import { TextToolsPanel } from './TextToolsPanel';
-import { ScreenRecorderPanel } from './ScreenRecorderPanel';
-import { ColorPickerPanel } from './ColorPickerPanel';
-import { downloadBlob, formatBytes, loadImageFromFile } from '../lib/mediaUtils';
+import { InteractiveCropBox } from './InteractiveCropBox';
+import { VisualTrimTimeline } from './VisualTrimTimeline';
+import { canvasToBlob, downloadBlob, formatBytes, loadImageFromFile } from '../lib/mediaUtils';
+import type { CensorRegion, FilterSettings } from '../lib/engines/effectsAndConvertEngine';
 
-import {
-  analyzeGif,
-  changeGifSpeed,
-  combineGifs,
-  cropMedia,
-  cutGifDuration,
-  cutSpriteSheet,
-  gifToSpriteSheet,
-  gifToVideo,
-  loopOrExtendGif,
-  makeGifFromImages,
-  optimizeGif,
-  resizeMedia,
-  reverseOrBoomerangGif,
-  rotateFlipMedia,
-  shuffleGifFrames,
-  splitGifToFrames,
-  staticImageToAnimatedGif,
-  videoToGif
-} from '../lib/engines/gifEngine';
-import {
-  addTextOrWhiteCaption,
-  applyCensor,
-  applyEffects,
-  applyImageOverlay,
-  applyPixelOrHalftone,
-  applyRoundOrReflection,
-  compressStaticImage,
-  compressToTargetKb,
-  convertHeicFiles,
-  convertImagesBatch,
-  convertSvgTool,
-  generateFaviconBundle,
-  imageToArduinoBitmap,
-  imageToDataUri,
-  optimizeSvg,
-  removeSolidBackground,
-  type CensorRegion,
-  type FilterSettings
-} from '../lib/engines/effectsAndConvertEngine';
-import {
-  audioSpeedOrWaveform,
-  captureVideoFrame,
-  cutAndFadeAudio,
-  extractAudioFromVideo,
-  imagesToVideo,
-  mergeAudioFiles,
-  processVideoInBrowser,
-  videoToImageSequence
-} from '../lib/engines/videoAudioEngine';
-import {
-  bulkRenameToZip,
-  compareTwoImages,
-  createCollageOrPassport,
-  generateBarcode,
-  generateQrCode,
-  inspectAndStripExif
-} from '../lib/engines/utilitiesEngine';
+const TextToolsPanel = lazy(() => import('./TextToolsPanel').then((m) => ({ default: m.TextToolsPanel })));
+const ScreenRecorderPanel = lazy(() => import('./ScreenRecorderPanel').then((m) => ({ default: m.ScreenRecorderPanel })));
+const ColorPickerPanel = lazy(() => import('./ColorPickerPanel').then((m) => ({ default: m.ColorPickerPanel })));
+const GifFrameEditorPanel = lazy(() => import('./GifFrameEditorPanel').then((m) => ({ default: m.GifFrameEditorPanel })));
+const QrScannerPanel = lazy(() => import('./QrScannerPanel').then((m) => ({ default: m.QrScannerPanel })));
+const ScreenshotBeautifierPanel = lazy(() => import('./ScreenshotBeautifierPanel').then((m) => ({ default: m.ScreenshotBeautifierPanel })));
+const OcrPanel = lazy(() => import('./OcrPanel').then((m) => ({ default: m.OcrPanel })));
+const AudioRecorderPanel = lazy(() => import('./AudioRecorderPanel').then((m) => ({ default: m.AudioRecorderPanel })));
 
 interface MediaWorkspaceProps {
   tool: ToolDefinition;
+  initialFiles?: File[];
   onBack: () => void;
+  onChainTool: (toolId: ToolId, files: File[]) => void;
 }
 
-export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) => {
-  const [files, setFiles] = useState<File[]>([]);
+const CHAIN_SUGGESTIONS: Record<string, { id: ToolId; label: string }[]> = {
+  gif: [
+    { id: 'gif-optimize', label: 'Optimize GIF' },
+    { id: 'crop', label: 'Crop' },
+    { id: 'resize', label: 'Resize' },
+    { id: 'add-text', label: 'Add Text' },
+    { id: 'gif-frame-editor', label: 'Frame Editor' },
+    { id: 'reverse', label: 'Reverse' }
+  ],
+  image: [
+    { id: 'image-compress', label: 'Compress' },
+    { id: 'crop', label: 'Crop' },
+    { id: 'resize', label: 'Resize' },
+    { id: 'effects', label: 'Effects' },
+    { id: 'screenshot-beautifier', label: 'Beautify' },
+    { id: 'add-text', label: 'Add Text' }
+  ],
+  video: [
+    { id: 'video-to-gif', label: 'Video to GIF' },
+    { id: 'video-cut', label: 'Cut Video' },
+    { id: 'video-to-audio', label: 'Extract Audio' }
+  ],
+  audio: [
+    { id: 'audio-cut-fade', label: 'Cut / Fade' },
+    { id: 'audio-speed-waveform', label: 'Speed / Waveform' }
+  ]
+};
+
+export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
+  tool,
+  initialFiles,
+  onBack,
+  onChainTool
+}) => {
+  const [files, setFiles] = useState<File[]>(initialFiles ?? []);
   const [previewSrc, setPreviewSrc] = useState('');
+  const [mediaDuration, setMediaDuration] = useState(10);
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [output, setOutput] = useState<MediaOutput | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedImg, setCopiedImg] = useState(false);
 
   // GIF Maker & Video-to-GIF
   const [gifDelay, setGifDelay] = useState(120);
@@ -133,6 +121,7 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
 
   const [roundMode, setRoundMode] = useState<'round' | 'reflection'>('round');
   const [roundRadius, setRoundRadius] = useState(28);
+  const [bgRemoveMode, setBgRemoveMode] = useState<'solid' | 'ai'>('solid');
   const [bgColor, setBgColor] = useState('#ffffff');
   const [bgTolerance, setBgTolerance] = useState(22);
   const [overlayFile, setOverlayFile] = useState<File | null>(null);
@@ -166,6 +155,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
 
   // Converters
   const [convFmt, setConvFmt] = useState<'jpg' | 'png' | 'webp' | 'gif' | 'bmp'>('webp');
+  const [apngMode, setApngMode] = useState<'to-apng' | 'apng-webp-to-gif' | 'split-zip'>('to-apng');
+  const [apngColors, setApngColors] = useState(0);
   const [heicFmt, setHeicFmt] = useState<'image/jpeg' | 'image/png' | 'image/gif'>('image/jpeg');
   const [svgTarget, setSvgTarget] = useState<'png' | 'jpg' | 'webp' | 'svg'>('png');
   const [svgScale, setSvgScale] = useState(2);
@@ -175,6 +166,8 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
   const [oledInvert, setOledInvert] = useState(false);
 
   // Video & Audio
+  const [vidFormat, setVidFormat] = useState<'webm' | 'mp4'>('webm');
+  const [audioFormat, setAudioFormat] = useState<'wav' | 'mp3'>('mp3');
   const [vidMute, setVidMute] = useState(false);
   const [vidSpeed, setVidSpeed] = useState(1);
   const [vidFilterPreset, setVidFilterPreset] = useState('none');
@@ -203,6 +196,10 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
   const [renameNum, setRenameNum] = useState(true);
 
   useEffect(() => {
+    setFiles(initialFiles ?? []);
+  }, [tool.id, initialFiles]);
+
+  useEffect(() => {
     setOutput(null);
     setError('');
     setCensorRegions([]);
@@ -224,14 +221,57 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
     return () => URL.revokeObjectURL(url);
   }, [files, tool.id]);
 
-  // Special self-contained tool panels
+  const chainBlobToTool = (targetId: ToolId, blob: Blob, filename: string) => {
+    const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+    onChainTool(targetId, [file]);
+  };
+
+  // Special self-contained tool panels (lazy-loaded)
   const renderStandalone = () => {
+    let panel: React.ReactNode = null;
     if (tool.id === 'text-transform' || tool.id === 'text-diff' || tool.id === 'text-encode') {
-      return <TextToolsPanel mode={tool.id} />;
+      panel = <TextToolsPanel mode={tool.id} />;
+    } else if (tool.id === 'screen-recorder') {
+      panel = <ScreenRecorderPanel />;
+    } else if (tool.id === 'color-picker') {
+      panel = <ColorPickerPanel />;
+    } else if (tool.id === 'gif-frame-editor') {
+      panel = (
+        <GifFrameEditorPanel
+          initialFiles={initialFiles}
+          onChainOutput={(b, name) => chainBlobToTool('gif-optimize', b, name)}
+        />
+      );
+    } else if (tool.id === 'qr-scanner') {
+      panel = <QrScannerPanel initialFiles={initialFiles} />;
+    } else if (tool.id === 'screenshot-beautifier') {
+      panel = (
+        <ScreenshotBeautifierPanel
+          initialFiles={initialFiles}
+          onChainOutput={(b, name) => chainBlobToTool('image-compress', b, name)}
+        />
+      );
+    } else if (tool.id === 'image-ocr') {
+      panel = <OcrPanel initialFiles={initialFiles} />;
+    } else if (tool.id === 'audio-recorder') {
+      panel = (
+        <AudioRecorderPanel
+          onChainOutput={(b, name) => chainBlobToTool('audio-cut-fade', b, name)}
+        />
+      );
     }
-    if (tool.id === 'screen-recorder') return <ScreenRecorderPanel />;
-    if (tool.id === 'color-picker') return <ColorPickerPanel />;
-    return null;
+    if (!panel) return null;
+    return (
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white py-16 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading tool...
+          </div>
+        }
+      >
+        {panel}
+      </Suspense>
+    );
   };
 
   const standalone = renderStandalone();
@@ -247,76 +287,301 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
       let res: MediaOutput | null = null;
 
       switch (tool.id) {
-        case 'gif-maker': res = await makeGifFromImages(files, gifDelay, gifWidth, gifLoops, setProgress); break;
-        case 'video-to-gif': res = await videoToGif(f, startSec, endSec, fps, gifWidth, setProgress); break;
-        case 'gif-to-video': res = await gifToVideo(f, setProgress); break;
-        case 'gif-analyzer': res = await analyzeGif(f); setProgress(100); break;
-        case 'combine-gifs': res = await combineGifs(files, combineDir, setProgress); break;
-        case 'resize': res = await resizeMedia(f, resizeW, resizeH, pixelScaling, setProgress); break;
-        case 'upscale': res = await resizeMedia(f, resizeW * upscaleFactor, resizeH * upscaleFactor, pixelScaling, setProgress); break;
-        case 'crop': res = await cropMedia(f, cropMargins, setProgress); break;
-        case 'rotate': res = await rotateFlipMedia(f, rotAngle, flipH, flipV, setProgress); break;
-        case 'cut-gif': res = await cutGifDuration(f, cutStartFrame, cutEndFrame, setProgress); break;
-        case 'speed': res = await changeGifSpeed(f, speedMult, setProgress); break;
-        case 'reverse': res = await reverseOrBoomerangGif(f, boomerang, setProgress); break;
-        case 'loop-extend': res = await loopOrExtendGif(f, gifLoops, repeatCycles, setProgress); break;
-        case 'effects': res = await applyEffects(f, filters, setProgress); break;
-        case 'censor': res = await applyCensor(f, censorRegions, censorStyle, censorStrength, setProgress); break;
-        case 'round-reflection': res = await applyRoundOrReflection(f, roundMode, roundRadius, setProgress); break;
-        case 'bg-remove': res = await removeSolidBackground(f, bgColor, bgTolerance, setProgress); break;
-        case 'overlay':
-          if (!overlayFile) throw new Error('Upload a watermark/overlay image in Settings first.');
-          res = await applyImageOverlay(f, overlayFile, overlayPos, overlayScale, overlayOpacity, setProgress);
+        case 'gif-maker': {
+          const { makeGifFromImages } = await import('../lib/engines/gifEngine');
+          res = await makeGifFromImages(files, gifDelay, gifWidth, gifLoops, setProgress);
           break;
-        case 'pixel-halftone': res = await applyPixelOrHalftone(f, pixelMode, pixelCell, setProgress); break;
-        case 'static-to-gif': res = await staticImageToAnimatedGif(f, staticMotion, staticFrames, setProgress); break;
-        case 'shuffle-frames': res = await shuffleGifFrames(f, setProgress); break;
-        case 'gif-optimize': res = await optimizeGif(f, optColors, optDropNth, optScale, setProgress); break;
-        case 'target-size': res = await compressToTargetKb(f, targetKb, setProgress); break;
-        case 'image-compress': res = await compressStaticImage(f, compressFmt, compressQuality); setProgress(100); break;
-        case 'svg-optimize': res = await optimizeSvg(f); setProgress(100); break;
-        case 'split-frames': res = await splitGifToFrames(f, splitFmt, setProgress); break;
-        case 'gif-to-sprite': res = await gifToSpriteSheet(f, spriteCols, spriteSpacing, setProgress); break;
-        case 'sprite-cutter': res = await cutSpriteSheet(f, spriteCols, spriteRows, spriteOutMode, gifDelay, setProgress); break;
-        case 'add-text': res = await addTextOrWhiteCaption(f, 'overlay', captionText, captionSize, captionColor, captionPos, captionStroke, setProgress); break;
-        case 'white-caption': res = await addTextOrWhiteCaption(f, 'white-caption', captionText, captionSize, '#111827', 'top', false, setProgress); break;
-        case 'image-converter': res = await convertImagesBatch(files, convFmt, compressQuality, setProgress); break;
-        case 'heic-converter': res = await convertHeicFiles(files, heicFmt, setProgress); break;
-        case 'svg-converter': res = await convertSvgTool(f, svgTarget, svgScale); setProgress(100); break;
-        case 'favicon-ico': res = await generateFaviconBundle(f); setProgress(100); break;
-        case 'gif-to-bitmap': res = await imageToArduinoBitmap(f, oledW, oledH, oledThresh, oledInvert); setProgress(100); break;
-        case 'image-to-datauri': res = await imageToDataUri(f); setProgress(100); break;
-        case 'video-cut': res = await processVideoInBrowser(f, { startSec, endSec }, setProgress); break;
-        case 'video-transform':
+        }
+        case 'video-to-gif': {
+          const { videoToGif } = await import('../lib/engines/gifEngine');
+          res = await videoToGif(f, startSec, endSec, fps, gifWidth, setProgress);
+          break;
+        }
+        case 'gif-to-video': {
+          const { gifToVideo } = await import('../lib/engines/gifEngine');
+          res = await gifToVideo(f, setProgress);
+          break;
+        }
+        case 'gif-analyzer': {
+          const { analyzeGif } = await import('../lib/engines/gifEngine');
+          res = await analyzeGif(f);
+          setProgress(100);
+          break;
+        }
+        case 'combine-gifs': {
+          const { combineGifs } = await import('../lib/engines/gifEngine');
+          res = await combineGifs(files, combineDir, setProgress);
+          break;
+        }
+        case 'resize': {
+          const { resizeMediaBatch } = await import('../lib/engines/gifEngine');
+          res = await resizeMediaBatch(files, resizeW, resizeH, pixelScaling, setProgress);
+          break;
+        }
+        case 'upscale': {
+          const { resizeMedia } = await import('../lib/engines/gifEngine');
+          res = await resizeMedia(f, resizeW * upscaleFactor, resizeH * upscaleFactor, pixelScaling, setProgress);
+          break;
+        }
+        case 'crop': {
+          const { cropMedia } = await import('../lib/engines/gifEngine');
+          res = await cropMedia(f, cropMargins, setProgress);
+          break;
+        }
+        case 'rotate': {
+          const { rotateFlipMedia } = await import('../lib/engines/gifEngine');
+          res = await rotateFlipMedia(f, rotAngle, flipH, flipV, setProgress);
+          break;
+        }
+        case 'cut-gif': {
+          const { cutGifDuration } = await import('../lib/engines/gifEngine');
+          res = await cutGifDuration(f, cutStartFrame, cutEndFrame, setProgress);
+          break;
+        }
+        case 'speed': {
+          const { changeGifSpeed } = await import('../lib/engines/gifEngine');
+          res = await changeGifSpeed(f, speedMult, setProgress);
+          break;
+        }
+        case 'reverse': {
+          const { reverseOrBoomerangGif } = await import('../lib/engines/gifEngine');
+          res = await reverseOrBoomerangGif(f, boomerang, setProgress);
+          break;
+        }
+        case 'loop-extend': {
+          const { loopOrExtendGif } = await import('../lib/engines/gifEngine');
+          res = await loopOrExtendGif(f, gifLoops, repeatCycles, setProgress);
+          break;
+        }
+        case 'effects': {
+          const { applyEffects } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await applyEffects(f, filters, setProgress);
+          break;
+        }
+        case 'censor': {
+          const { applyCensor } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await applyCensor(f, censorRegions, censorStyle, censorStrength, setProgress);
+          break;
+        }
+        case 'round-reflection': {
+          const { applyRoundOrReflection } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await applyRoundOrReflection(f, roundMode, roundRadius, setProgress);
+          break;
+        }
+        case 'bg-remove': {
+          const eng = await import('../lib/engines/effectsAndConvertEngine');
+          res = bgRemoveMode === 'ai'
+            ? await eng.removeBackgroundAi(f, setProgress)
+            : await eng.removeSolidBackground(f, bgColor, bgTolerance, setProgress);
+          break;
+        }
+        case 'overlay': {
+          if (!overlayFile) throw new Error('Upload a watermark/overlay image in Settings first.');
+          const { applyImageOverlayBatch } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await applyImageOverlayBatch(files, overlayFile, overlayPos, overlayScale, overlayOpacity, setProgress);
+          break;
+        }
+        case 'pixel-halftone': {
+          const { applyPixelOrHalftone } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await applyPixelOrHalftone(f, pixelMode, pixelCell, setProgress);
+          break;
+        }
+        case 'static-to-gif': {
+          const { staticImageToAnimatedGif } = await import('../lib/engines/gifEngine');
+          res = await staticImageToAnimatedGif(f, staticMotion, staticFrames, setProgress);
+          break;
+        }
+        case 'shuffle-frames': {
+          const { shuffleGifFrames } = await import('../lib/engines/gifEngine');
+          res = await shuffleGifFrames(f, setProgress);
+          break;
+        }
+        case 'gif-optimize': {
+          const { optimizeGif } = await import('../lib/engines/gifEngine');
+          res = await optimizeGif(f, optColors, optDropNth, optScale, setProgress);
+          break;
+        }
+        case 'target-size': {
+          const { compressToTargetKb } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await compressToTargetKb(f, targetKb, setProgress);
+          break;
+        }
+        case 'image-compress': {
+          const { compressImagesBatch } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await compressImagesBatch(files, compressFmt, compressQuality, setProgress);
+          break;
+        }
+        case 'svg-optimize': {
+          const { optimizeSvg } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await optimizeSvg(f);
+          setProgress(100);
+          break;
+        }
+        case 'split-frames': {
+          const { splitGifToFrames } = await import('../lib/engines/gifEngine');
+          res = await splitGifToFrames(f, splitFmt, setProgress);
+          break;
+        }
+        case 'gif-to-sprite': {
+          const { gifToSpriteSheet } = await import('../lib/engines/gifEngine');
+          res = await gifToSpriteSheet(f, spriteCols, spriteSpacing, setProgress);
+          break;
+        }
+        case 'sprite-cutter': {
+          const { cutSpriteSheet } = await import('../lib/engines/gifEngine');
+          res = await cutSpriteSheet(f, spriteCols, spriteRows, spriteOutMode, gifDelay, setProgress);
+          break;
+        }
+        case 'add-text': {
+          const { addTextOrWhiteCaption } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await addTextOrWhiteCaption(f, 'overlay', captionText, captionSize, captionColor, captionPos, captionStroke, setProgress);
+          break;
+        }
+        case 'white-caption': {
+          const { addTextOrWhiteCaption } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await addTextOrWhiteCaption(f, 'white-caption', captionText, captionSize, '#111827', 'top', false, setProgress);
+          break;
+        }
+        case 'image-converter': {
+          const { convertImagesBatch } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await convertImagesBatch(files, convFmt, compressQuality, setProgress);
+          break;
+        }
+        case 'animated-webp-apng': {
+          const { convertOrSplitAnimatedFormat } = await import('../lib/advancedEncoders');
+          res = await convertOrSplitAnimatedFormat(files, apngMode, gifDelay, apngColors, setProgress);
+          break;
+        }
+        case 'heic-converter': {
+          const { convertHeicFiles } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await convertHeicFiles(files, heicFmt, setProgress);
+          break;
+        }
+        case 'svg-converter': {
+          const { convertSvgTool } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await convertSvgTool(f, svgTarget, svgScale);
+          setProgress(100);
+          break;
+        }
+        case 'favicon-ico': {
+          const { generateFaviconBundle } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await generateFaviconBundle(f);
+          setProgress(100);
+          break;
+        }
+        case 'gif-to-bitmap': {
+          const { imageToArduinoBitmap } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await imageToArduinoBitmap(f, oledW, oledH, oledThresh, oledInvert);
+          setProgress(100);
+          break;
+        }
+        case 'image-to-datauri': {
+          const { imageToDataUri } = await import('../lib/engines/effectsAndConvertEngine');
+          res = await imageToDataUri(f);
+          setProgress(100);
+          break;
+        }
+        case 'video-cut': {
+          const { processVideoInBrowser } = await import('../lib/engines/videoAudioEngine');
+          res = await processVideoInBrowser(f, { startSec, endSec, format: vidFormat }, setProgress);
+          break;
+        }
+        case 'video-transform': {
+          const { processVideoInBrowser } = await import('../lib/engines/videoAudioEngine');
           res = await processVideoInBrowser(
             f,
             {
               targetWidth: gifWidth,
               rotate: rotAngle,
               flipH,
-              filter: vidFilterPreset === 'none' ? undefined : vidFilterPreset
+              filter: vidFilterPreset === 'none' ? undefined : vidFilterPreset,
+              format: vidFormat
             },
             setProgress
           );
           break;
-        case 'video-speed-mute': res = await processVideoInBrowser(f, { speed: vidSpeed, mute: vidMute }, setProgress); break;
-        case 'video-to-frames': res = await videoToImageSequence(f, fps, splitFmt, 60, setProgress); break;
-        case 'video-screenshot': res = await captureVideoFrame(f, startSec, splitFmt); setProgress(100); break;
-        case 'images-to-video': res = await imagesToVideo(files, slideSec, setProgress); break;
-        case 'video-to-audio': res = await extractAudioFromVideo(f); setProgress(100); break;
-        case 'audio-cut-fade': res = await cutAndFadeAudio(f, startSec, endSec, audioVol, fadeIn, fadeOut); setProgress(100); break;
-        case 'audio-merge': res = await mergeAudioFiles(files); setProgress(100); break;
-        case 'audio-speed-waveform': res = await audioSpeedOrWaveform(f, audioMode, speedMult, waveColor); setProgress(100); break;
-        case 'qr-generator': res = await generateQrCode(qrText, qrSize, qrDark, qrLight, qrFmt); setProgress(100); break;
-        case 'barcode-generator': res = await generateBarcode(barcodeVal, barcodeFmt, true); setProgress(100); break;
-        case 'exif-tools': res = await inspectAndStripExif(f); setProgress(100); break;
-        case 'compare-images':
+        }
+        case 'video-speed-mute': {
+          const { processVideoInBrowser } = await import('../lib/engines/videoAudioEngine');
+          res = await processVideoInBrowser(f, { speed: vidSpeed, mute: vidMute, format: vidFormat }, setProgress);
+          break;
+        }
+        case 'video-to-frames': {
+          const { videoToImageSequence } = await import('../lib/engines/videoAudioEngine');
+          res = await videoToImageSequence(f, fps, splitFmt, 60, setProgress);
+          break;
+        }
+        case 'video-screenshot': {
+          const { captureVideoFrame } = await import('../lib/engines/videoAudioEngine');
+          res = await captureVideoFrame(f, startSec, splitFmt);
+          setProgress(100);
+          break;
+        }
+        case 'images-to-video': {
+          const { imagesToVideo } = await import('../lib/engines/videoAudioEngine');
+          res = await imagesToVideo(files, slideSec, setProgress);
+          break;
+        }
+        case 'video-to-audio': {
+          const { extractAudioFromVideo } = await import('../lib/engines/videoAudioEngine');
+          res = await extractAudioFromVideo(f, audioFormat);
+          setProgress(100);
+          break;
+        }
+        case 'audio-cut-fade': {
+          const { cutAndFadeAudio } = await import('../lib/engines/videoAudioEngine');
+          res = await cutAndFadeAudio(f, startSec, endSec, audioVol, fadeIn, fadeOut, audioFormat);
+          setProgress(100);
+          break;
+        }
+        case 'audio-merge': {
+          const { mergeAudioFiles } = await import('../lib/engines/videoAudioEngine');
+          res = await mergeAudioFiles(files, audioFormat);
+          setProgress(100);
+          break;
+        }
+        case 'audio-speed-waveform': {
+          const { audioSpeedOrWaveform } = await import('../lib/engines/videoAudioEngine');
+          res = await audioSpeedOrWaveform(f, audioMode, speedMult, waveColor, audioFormat);
+          setProgress(100);
+          break;
+        }
+        case 'qr-generator': {
+          const { generateQrCode } = await import('../lib/engines/utilitiesEngine');
+          res = await generateQrCode(qrText, qrSize, qrDark, qrLight, qrFmt);
+          setProgress(100);
+          break;
+        }
+        case 'barcode-generator': {
+          const { generateBarcode } = await import('../lib/engines/utilitiesEngine');
+          res = await generateBarcode(barcodeVal, barcodeFmt, true);
+          setProgress(100);
+          break;
+        }
+        case 'exif-tools': {
+          const { inspectAndStripExifBatch } = await import('../lib/engines/utilitiesEngine');
+          res = await inspectAndStripExifBatch(files, setProgress);
+          break;
+        }
+        case 'compare-images': {
           if (files.length < 2) throw new Error('Upload 2 images to compare.');
+          const { compareTwoImages } = await import('../lib/engines/utilitiesEngine');
           res = await compareTwoImages(files[0], files[1]);
           setProgress(100);
           break;
-        case 'collage-passport': res = await createCollageOrPassport(files, collageMode, collageCols, collageGap); setProgress(100); break;
-        case 'bulk-rename': res = await bulkRenameToZip(files, renamePrefix, renameSuffix, renameFind, renameReplace, renameNum); setProgress(100); break;
+        }
+        case 'collage-passport': {
+          const { createCollageOrPassport } = await import('../lib/engines/utilitiesEngine');
+          res = await createCollageOrPassport(files, collageMode, collageCols, collageGap);
+          setProgress(100);
+          break;
+        }
+        case 'bulk-rename': {
+          const { bulkRenameToZip } = await import('../lib/engines/utilitiesEngine');
+          res = await bulkRenameToZip(files, renamePrefix, renameSuffix, renameFind, renameReplace, renameNum);
+          setProgress(100);
+          break;
+        }
       }
 
       if (res) setOutput(res);
@@ -325,6 +590,36 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
     } finally {
       setProcessing(false);
     }
+  };
+
+  const handleCopyOutputImage = async () => {
+    if (!output?.blob || !navigator.clipboard?.write) return;
+    try {
+      let pngBlob = output.blob;
+      if (pngBlob.type !== 'image/png') {
+        const img = await loadImageFromFile(new File([pngBlob], 'out', { type: pngBlob.type }));
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        c.getContext('2d')!.drawImage(img, 0, 0);
+        pngBlob = await canvasToBlob(c, 'image/png');
+      }
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      setCopiedImg(true);
+      setTimeout(() => setCopiedImg(false), 1500);
+    } catch {
+      // Clipboard write may be restricted
+    }
+  };
+
+  const getChainTargets = () => {
+    if (!output?.blob) return [];
+    const t = output.blob.type;
+    if (t === 'image/gif') return CHAIN_SUGGESTIONS.gif.filter((x) => x.id !== tool.id);
+    if (t.startsWith('image/')) return CHAIN_SUGGESTIONS.image.filter((x) => x.id !== tool.id);
+    if (t.startsWith('video/')) return CHAIN_SUGGESTIONS.video.filter((x) => x.id !== tool.id);
+    if (t.startsWith('audio/')) return CHAIN_SUGGESTIONS.audio.filter((x) => x.id !== tool.id);
+    return [];
   };
 
   const canRun = tool.noFileRequired
@@ -388,16 +683,66 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
                 </div>
 
                 {files[0]?.type.startsWith('video/') ? (
-                  <video
-                    src={previewSrc}
-                    controls
-                    onTimeUpdate={(e) => {
-                      if (tool.id === 'video-screenshot') setStartSec(Number(e.currentTarget.currentTime.toFixed(2)));
-                    }}
-                    className="mx-auto max-h-[420px] rounded-lg bg-black"
-                  />
+                  <div className="space-y-3">
+                    <video
+                      src={previewSrc}
+                      controls
+                      onLoadedMetadata={(e) => {
+                        const d = Number(e.currentTarget.duration.toFixed(1));
+                        if (d > 0) {
+                          setMediaDuration(d);
+                          setStartSec(0);
+                          setEndSec(tool.id === 'video-to-gif' ? Math.min(d, 5) : d);
+                        }
+                      }}
+                      onTimeUpdate={(e) => {
+                        if (tool.id === 'video-screenshot') setStartSec(Number(e.currentTarget.currentTime.toFixed(2)));
+                      }}
+                      className="mx-auto max-h-[420px] rounded-lg bg-black"
+                    />
+                    {(tool.id === 'video-cut' || tool.id === 'video-to-gif') && (
+                      <VisualTrimTimeline
+                        duration={mediaDuration}
+                        startSec={startSec}
+                        endSec={endSec}
+                        onChange={(s, e) => {
+                          setStartSec(s);
+                          setEndSec(e);
+                        }}
+                      />
+                    )}
+                  </div>
                 ) : files[0]?.type.startsWith('audio/') ? (
-                  <audio src={previewSrc} controls className="w-full" />
+                  <div className="space-y-3">
+                    <audio
+                      src={previewSrc}
+                      controls
+                      onLoadedMetadata={(e) => {
+                        const d = Number(e.currentTarget.duration.toFixed(1));
+                        if (d > 0) {
+                          setMediaDuration(d);
+                          setStartSec(0);
+                          setEndSec(d);
+                        }
+                      }}
+                      className="w-full"
+                    />
+                    {tool.id === 'audio-cut-fade' && (
+                      <VisualTrimTimeline
+                        duration={mediaDuration}
+                        startSec={startSec}
+                        endSec={endSec}
+                        onChange={(s, e) => {
+                          setStartSec(s);
+                          setEndSec(e);
+                        }}
+                      />
+                    )}
+                  </div>
+                ) : tool.id === 'crop' ? (
+                  <div className="flex justify-center">
+                    <InteractiveCropBox src={previewSrc} margins={cropMargins} onChange={setCropMargins} />
+                  </div>
                 ) : (
                   <div className="flex justify-center">
                     <div
@@ -448,18 +793,6 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
                             : undefined
                         }
                       />
-
-                      {tool.id === 'crop' && (
-                        <div
-                          className="pointer-events-none absolute border-2 border-dashed border-indigo-500 bg-indigo-500/10"
-                          style={{
-                            top: `${cropMargins.top}%`,
-                            right: `${cropMargins.right}%`,
-                            bottom: `${cropMargins.bottom}%`,
-                            left: `${cropMargins.left}%`
-                          }}
-                        />
-                      )}
 
                       {tool.id === 'censor' &&
                         censorRegions.map((r, i) => (
@@ -803,14 +1136,30 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
 
                 {tool.id === 'bg-remove' && (
                   <>
-                    <div>
-                      <label className="mb-1 block text-zinc-500">Background Color to Remove</label>
-                      <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="h-9 w-full cursor-pointer rounded border border-zinc-300" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-zinc-500">Tolerance ({bgTolerance}%)</label>
-                      <input type="range" min={1} max={60} value={bgTolerance} onChange={(e) => setBgTolerance(Number(e.target.value))} className="w-full" />
-                    </div>
+                    <select
+                      value={bgRemoveMode}
+                      onChange={(e) => setBgRemoveMode(e.target.value as 'solid' | 'ai')}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    >
+                      <option value="solid">Fast Solid-Color Removal</option>
+                      <option value="ai">Smart AI Removal (Local WASM)</option>
+                    </select>
+                    {bgRemoveMode === 'solid' ? (
+                      <>
+                        <div>
+                          <label className="mb-1 block text-zinc-500">Background Color to Remove</label>
+                          <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="h-9 w-full cursor-pointer rounded border border-zinc-300" />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-zinc-500">Tolerance ({bgTolerance}%)</label>
+                          <input type="range" min={1} max={60} value={bgTolerance} onChange={(e) => setBgTolerance(Number(e.target.value))} className="w-full" />
+                        </div>
+                      </>
+                    ) : (
+                      <p className="rounded-lg bg-zinc-50 p-2.5 text-[11px] text-zinc-500 dark:bg-zinc-950">
+                        Downloads the open-source AI segmentation model once into your browser cache and processes complex photos locally.
+                      </p>
+                    )}
                   </>
                 )}
 
@@ -992,6 +1341,37 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
                   </select>
                 )}
 
+                {tool.id === 'animated-webp-apng' && (
+                  <>
+                    <select
+                      value={apngMode}
+                      onChange={(e) => setApngMode(e.target.value as typeof apngMode)}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    >
+                      <option value="to-apng">GIF / Images to Animated PNG (APNG)</option>
+                      <option value="apng-webp-to-gif">APNG / Animated WebP to GIF</option>
+                      <option value="split-zip">Split APNG / Animated WebP to Frames ZIP</option>
+                    </select>
+                    {apngMode === 'to-apng' && (
+                      <>
+                        <div>
+                          <label className="mb-1 block text-zinc-500">Frame Delay (for multiple images, ms)</label>
+                          <input type="number" min={20} step={10} value={gifDelay} onChange={(e) => setGifDelay(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1.5 dark:border-zinc-700" />
+                        </div>
+                        <select
+                          value={apngColors}
+                          onChange={(e) => setApngColors(Number(e.target.value))}
+                          className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                        >
+                          <option value={0}>Lossless 32-bit RGBA</option>
+                          <option value={256}>256 Colors (Smaller)</option>
+                          <option value={128}>128 Colors (Compact)</option>
+                        </select>
+                      </>
+                    )}
+                  </>
+                )}
+
                 {tool.id === 'heic-converter' && (
                   <select value={heicFmt} onChange={(e) => setHeicFmt(e.target.value as typeof heicFmt)} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
                     <option value="image/jpeg">Convert to JPG</option>
@@ -1038,6 +1418,34 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
                       Invert pixels
                     </label>
                   </>
+                )}
+
+                {(tool.id === 'video-cut' || tool.id === 'video-transform' || tool.id === 'video-speed-mute') && (
+                  <div>
+                    <label className="mb-1 block text-zinc-500">Video Export Format</label>
+                    <select
+                      value={vidFormat}
+                      onChange={(e) => setVidFormat(e.target.value as 'webm' | 'mp4')}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    >
+                      <option value="webm">WebM (With Audio)</option>
+                      <option value="mp4">MP4 H.264 (Fast WebCodecs)</option>
+                    </select>
+                  </div>
+                )}
+
+                {(tool.id === 'video-to-audio' || tool.id === 'audio-cut-fade' || tool.id === 'audio-merge' || (tool.id === 'audio-speed-waveform' && audioMode === 'speed')) && (
+                  <div>
+                    <label className="mb-1 block text-zinc-500">Audio Format</label>
+                    <select
+                      value={audioFormat}
+                      onChange={(e) => setAudioFormat(e.target.value as 'wav' | 'mp3')}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950"
+                    >
+                      <option value="mp3">MP3 (Compact 192kbps)</option>
+                      <option value="wav">WAV (Lossless PCM)</option>
+                    </select>
+                  </div>
                 )}
 
                 {tool.id === 'video-speed-mute' && (
@@ -1203,14 +1611,46 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({ tool, onBack }) 
                     <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{output.summary}</p>
                   )}
                   {output.blob && output.filename && (
-                    <button
-                      type="button"
-                      onClick={() => downloadBlob(output.blob!, output.filename!)}
-                      className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download {output.filename} ({formatBytes(output.blob.size)})
-                    </button>
+                    <div className="mt-3 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadBlob(output.blob!, output.filename!)}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-700"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download {output.filename} ({formatBytes(output.blob.size)})
+                      </button>
+
+                      {output.previewType === 'image' && output.blob.type.startsWith('image/') && (
+                        <button
+                          type="button"
+                          onClick={handleCopyOutputImage}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                        >
+                          {copiedImg ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedImg ? 'Copied to Clipboard' : 'Copy Image to Clipboard'}
+                        </button>
+                      )}
+
+                      {getChainTargets().length > 0 && (
+                        <div className="border-t border-emerald-200/70 pt-2.5 dark:border-emerald-900/40">
+                          <p className="mb-1.5 text-[11px] font-medium text-zinc-500">Continue editing in:</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {getChainTargets().map((target) => (
+                              <button
+                                key={target.id}
+                                type="button"
+                                onClick={() => chainBlobToTool(target.id, output.blob!, output.filename!)}
+                                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:border-indigo-500 hover:text-indigo-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-indigo-400"
+                              >
+                                {target.label}
+                                <ArrowRight className="h-2.5 w-2.5" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

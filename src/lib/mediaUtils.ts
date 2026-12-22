@@ -205,6 +205,62 @@ export function encodeFramesToGifBlob(
   return new Blob([gif.bytes() as unknown as BlobPart], { type: 'image/gif' });
 }
 
+export async function encodeFramesToGifBlobAsync(
+  frames: MediaFrame[],
+  options?: {
+    maxColors?: number;
+    repeat?: number;
+    transparent?: boolean;
+    onProgress?: (pct: number) => void;
+  }
+): Promise<Blob> {
+  if (frames.length === 0) throw new Error('No frames to encode.');
+  const maxColors = Math.min(256, Math.max(8, options?.maxColors ?? 256));
+  const repeat = options?.repeat ?? 0;
+  const useAlpha = options?.transparent ?? false;
+
+  if (typeof Worker !== 'undefined') {
+    try {
+      const workerFrames = frames.map((f) => {
+        const ctx = f.canvas.getContext('2d', { willReadFrequently: true })!;
+        const imgData = ctx.getImageData(0, 0, f.canvas.width, f.canvas.height);
+        return {
+          data: imgData.data,
+          width: f.canvas.width,
+          height: f.canvas.height,
+          delay: f.delay
+        };
+      });
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        const worker = new Worker(new URL('./gifEncoder.worker.ts', import.meta.url), { type: 'module' });
+        worker.onmessage = (e: MessageEvent<{ type: string; pct?: number; buffer?: ArrayBuffer; message?: string }>) => {
+          if (e.data.type === 'progress' && typeof e.data.pct === 'number') {
+            options?.onProgress?.(e.data.pct);
+          } else if (e.data.type === 'done' && e.data.buffer) {
+            options?.onProgress?.(100);
+            worker.terminate();
+            resolve(new Blob([e.data.buffer], { type: 'image/gif' }));
+          } else if (e.data.type === 'error') {
+            worker.terminate();
+            reject(new Error(e.data.message || 'Worker GIF encode error'));
+          }
+        };
+        worker.onerror = (err) => {
+          worker.terminate();
+          reject(err);
+        };
+        worker.postMessage({ frames: workerFrames, maxColors, repeat, useAlpha });
+      });
+      return blob;
+    } catch {
+      // Fallback to synchronous main-thread encoder
+    }
+  }
+
+  return encodeFramesToGifBlob(frames, options);
+}
+
 export async function finalizeProcessedFrames(
   frames: MediaFrame[],
   isAnimated: boolean,
@@ -214,7 +270,7 @@ export async function finalizeProcessedFrames(
   options?: { maxColors?: number; repeat?: number; transparent?: boolean; onProgress?: (pct: number) => void }
 ): Promise<{ blob: Blob; filename: string; previewUrl: string; summary: string; originalSize: number }> {
   if (isAnimated || frames.length > 1) {
-    const blob = encodeFramesToGifBlob(frames, options);
+    const blob = await encodeFramesToGifBlobAsync(frames, options);
     return {
       blob,
       filename: `${baseName}_${suffix}.gif`,

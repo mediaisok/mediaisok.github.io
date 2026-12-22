@@ -1,12 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   Moon,
   Sun,
   ShieldCheck,
+  Pin,
+  Clock,
+  X,
+  Loader2,
   Film,
+  ListVideo,
   Clapperboard,
   Monitor,
+  MonitorSmartphone,
   Video,
   Activity,
   Columns2,
@@ -46,14 +52,17 @@ import {
   Images,
   Camera,
   PlaySquare,
+  Mic,
   Music,
   AudioLines,
   Layers,
   Waves,
+  ScanText,
   AlignLeft,
   GitCompare,
   Binary,
   QrCode,
+  ScanLine,
   Barcode,
   Info,
   SplitSquareHorizontal,
@@ -61,13 +70,18 @@ import {
   LayoutTemplate,
   FolderEdit
 } from 'lucide-react';
-import { CATEGORIES, TOOLS, type ToolCategory, type ToolDefinition } from './types/tools';
-import { MediaWorkspace } from './components/MediaWorkspace';
+import { CATEGORIES, TOOLS, type ToolCategory, type ToolDefinition, type ToolId } from './types/tools';
+
+const MediaWorkspace = lazy(() =>
+  import('./components/MediaWorkspace').then((m) => ({ default: m.MediaWorkspace }))
+);
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Film,
+  ListVideo,
   Clapperboard,
   Monitor,
+  MonitorSmartphone,
   Video,
   Activity,
   Columns2,
@@ -107,14 +121,17 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Images,
   Camera,
   PlaySquare,
+  Mic,
   Music,
   AudioLines,
   Layers,
   Waves,
+  ScanText,
   AlignLeft,
   GitCompare,
   Binary,
   QrCode,
+  ScanLine,
   Barcode,
   Info,
   SplitSquareHorizontal,
@@ -123,8 +140,37 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   FolderEdit
 };
 
+const PASTE_QUICK_TOOLS: { id: ToolId; label: string }[] = [
+  { id: 'crop', label: 'Crop' },
+  { id: 'resize', label: 'Resize' },
+  { id: 'image-compress', label: 'Compress' },
+  { id: 'screenshot-beautifier', label: 'Beautify' },
+  { id: 'bg-remove', label: 'Remove BG' },
+  { id: 'image-ocr', label: 'OCR Text' },
+  { id: 'qr-scanner', label: 'Scan QR' }
+];
+
+function getToolFromHash(): ToolDefinition | null {
+  const hash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!hash) return null;
+  return TOOLS.find((t) => t.id === hash) || null;
+}
+
+function loadIdList(key: string): ToolId[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
-  const [activeTool, setActiveTool] = useState<ToolDefinition | null>(null);
+  const [activeTool, setActiveTool] = useState<ToolDefinition | null>(() => getToolFromHash());
+  const [chainedFiles, setChainedFiles] = useState<File[] | undefined>(undefined);
+  const [pastedFile, setPastedFile] = useState<{ file: File; url: string } | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<ToolId[]>(() => loadIdList('mediaisok_pinned'));
+  const [recentIds, setRecentIds] = useState<ToolId[]>(() => loadIdList('mediaisok_recent'));
   const [category, setCategory] = useState<ToolCategory>('all');
   const [query, setQuery] = useState('');
   const [dark, setDark] = useState(() => {
@@ -139,18 +185,77 @@ export default function App() {
     localStorage.setItem('mediaisok_theme', dark ? 'dark' : 'light');
   }, [dark]);
 
+  const openTool = (tool: ToolDefinition | null, initialFiles?: File[]) => {
+    setActiveTool(tool);
+    setChainedFiles(initialFiles);
+    if (tool) {
+      if (window.location.hash !== `#${tool.id}`) {
+        window.history.pushState(null, '', `#${tool.id}`);
+      }
+      setRecentIds((prev) => {
+        const next = [tool.id, ...prev.filter((id) => id !== tool.id)].slice(0, 6);
+        localStorage.setItem('mediaisok_recent', JSON.stringify(next));
+        return next;
+      });
+    } else if (window.location.hash) {
+      window.history.pushState(null, '', window.location.pathname);
+    }
+  };
+
+  const handleChainTool = (toolId: ToolId, files: File[]) => {
+    const target = TOOLS.find((t) => t.id === toolId);
+    if (target) openTool(target, files);
+  };
+
+  const togglePin = (id: ToolId, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setPinnedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      localStorage.setItem('mediaisok_pinned', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveTool(getToolFromHash());
+      setChainedFiles(undefined);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === '/' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
         e.preventDefault();
-        setActiveTool(null);
+        openTool(null);
         setTimeout(() => searchRef.current?.focus(), 20);
       } else if (e.key === 'Escape' && activeTool) {
-        setActiveTool(null);
+        openTool(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTool]);
+
+  // Home-screen global clipboard paste (Ctrl+V) to jump straight into a tool
+  useEffect(() => {
+    if (activeTool) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+      const item = Array.from(e.clipboardData?.items || []).find((i) => i.type.startsWith('image/'));
+      const f = item?.getAsFile();
+      if (f) {
+        e.preventDefault();
+        setPastedFile((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return { file: f, url: URL.createObjectURL(f) };
+        });
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   }, [activeTool]);
 
   const filteredTools = useMemo(() => {
@@ -166,6 +271,20 @@ export default function App() {
     });
   }, [category, query]);
 
+  const pinnedTools = useMemo(
+    () => pinnedIds.map((id) => TOOLS.find((t) => t.id === id)).filter((t): t is ToolDefinition => Boolean(t)),
+    [pinnedIds]
+  );
+
+  const recentTools = useMemo(
+    () =>
+      recentIds
+        .filter((id) => !pinnedIds.includes(id))
+        .map((id) => TOOLS.find((t) => t.id === id))
+        .filter((t): t is ToolDefinition => Boolean(t)),
+    [recentIds, pinnedIds]
+  );
+
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
       <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/85">
@@ -173,7 +292,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setActiveTool(null);
+              openTool(null);
               setQuery('');
             }}
             className="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
@@ -205,21 +324,118 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
         {activeTool ? (
-          <MediaWorkspace tool={activeTool} onBack={() => setActiveTool(null)} />
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center gap-2 py-24 text-xs text-zinc-500">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading workspace...
+              </div>
+            }
+          >
+            <MediaWorkspace
+              tool={activeTool}
+              initialFiles={chainedFiles}
+              onBack={() => openTool(null)}
+              onChainTool={handleChainTool}
+            />
+          </Suspense>
         ) : (
           <div className="space-y-8">
             <section className="max-w-2xl space-y-3">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                {TOOLS.length} media tools. 100% client-side. Files never leave your browser.
+                {TOOLS.length} media tools. 100% client-side. Works offline.
               </div>
               <h1 className="text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl dark:text-zinc-100">
                 GIF, image, video & audio tools, minus the clutter.
               </h1>
               <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                Make, resize, crop, optimize, split, filter, convert, trim, and analyze media locally with zero ads or uploads.
+                Make, resize, crop, optimize, split, filter, convert, trim, and analyze media locally with zero ads or uploads. Press <kbd className="rounded border border-zinc-300 px-1 py-0.5 font-mono text-[10px] dark:border-zinc-700">Ctrl+V</kbd> anywhere to paste an image.
               </p>
             </section>
+
+            {/* Clipboard Paste-to-Start Banner */}
+            {pastedFile && (
+              <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={pastedFile.url}
+                    alt="Pasted clipboard image"
+                    className="h-12 w-12 rounded-lg border border-zinc-200 object-cover dark:border-zinc-800"
+                  />
+                  <div>
+                    <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      Image pasted from clipboard. Open in:
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {PASTE_QUICK_TOOLS.map((qt) => (
+                        <button
+                          key={qt.id}
+                          type="button"
+                          onClick={() => {
+                            const f = pastedFile.file;
+                            setPastedFile(null);
+                            handleChainTool(qt.id, [f]);
+                          }}
+                          className="rounded-md bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-600 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-indigo-500 dark:hover:text-white"
+                        >
+                          {qt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(pastedFile.url);
+                    setPastedFile(null);
+                  }}
+                  className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-200/60 hover:text-zinc-900 dark:hover:bg-zinc-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </section>
+            )}
+
+            {/* Pinned & Recent Quick Strip */}
+            {!query && category === 'all' && (pinnedTools.length > 0 || recentTools.length > 0) && (
+              <section className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200/80 bg-white/80 px-3.5 py-2.5 text-xs dark:border-zinc-800/80 dark:bg-zinc-900/40">
+                {pinnedTools.length > 0 && (
+                  <>
+                    <span className="inline-flex items-center gap-1 font-medium text-zinc-400">
+                      <Pin className="h-3 w-3 text-indigo-500" /> Pinned:
+                    </span>
+                    {pinnedTools.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => openTool(t)}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:border-indigo-500 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-indigo-300"
+                      >
+                        {t.name}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {recentTools.length > 0 && (
+                  <>
+                    <span className="inline-flex items-center gap-1 font-medium text-zinc-400">
+                      <Clock className="h-3 w-3" /> Recent:
+                    </span>
+                    {recentTools.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => openTool(t)}
+                        className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                      >
+                        {t.name}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </section>
+            )}
 
             <section className="space-y-4">
               <div className="relative max-w-md">
@@ -255,21 +471,41 @@ export default function App() {
             <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredTools.map((tool) => {
                 const Icon = ICON_MAP[tool.icon] || Film;
+                const isPinned = pinnedIds.includes(tool.id);
                 return (
-                  <button
+                  <div
                     key={tool.id}
-                    type="button"
-                    onClick={() => setActiveTool(tool)}
-                    className="group flex flex-col items-start rounded-xl border border-zinc-200/90 bg-white p-4 text-left transition-all hover:border-zinc-900 hover:shadow-xs dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-400"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openTool(tool)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openTool(tool);
+                      }
+                    }}
+                    className="group relative flex cursor-pointer flex-col items-start rounded-xl border border-zinc-200/90 bg-white p-4 text-left transition-all hover:border-zinc-900 hover:shadow-xs dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-400"
                   >
+                    <button
+                      type="button"
+                      onClick={(e) => togglePin(tool.id, e)}
+                      aria-label={isPinned ? 'Unpin tool' : 'Pin tool'}
+                      className={`absolute top-3 right-3 rounded-md p-1 transition ${
+                        isPinned
+                          ? 'text-indigo-600 dark:text-indigo-400'
+                          : 'text-zinc-300 opacity-0 group-hover:opacity-100 hover:text-zinc-700 dark:text-zinc-700 dark:hover:text-zinc-300'
+                      }`}
+                    >
+                      <Pin className="h-3.5 w-3.5" />
+                    </button>
                     <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 transition-colors group-hover:border-indigo-200 group-hover:bg-indigo-50 group-hover:text-indigo-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:group-hover:border-indigo-900/60 dark:group-hover:bg-indigo-950/30 dark:group-hover:text-indigo-400">
                       <Icon className="h-4 w-4" />
                     </div>
-                    <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{tool.name}</h2>
+                    <h2 className="pr-5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{tool.name}</h2>
                     <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                       {tool.description}
                     </p>
-                  </button>
+                  </div>
                 );
               })}
             </section>

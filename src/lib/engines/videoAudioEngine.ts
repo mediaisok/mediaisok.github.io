@@ -13,9 +13,14 @@ export async function processVideoInBrowser(
     filter?: string;
     speed?: number;
     mute?: boolean;
+    format?: 'webm' | 'mp4';
   },
   onProgress?: (pct: number) => void
 ): Promise<MediaOutput> {
+  if (options.format === 'mp4') {
+    const { exportVideoAsMp4WebCodecs } = await import('../advancedEncoders');
+    return exportVideoAsMp4WebCodecs(file, options, onProgress);
+  }
   const url = URL.createObjectURL(file);
   const video = document.createElement('video');
   video.src = url;
@@ -314,16 +319,30 @@ async function decodeAudioFile(file: File): Promise<AudioBuffer> {
   }
 }
 
-export async function extractAudioFromVideo(file: File): Promise<MediaOutput> {
+async function encodeAudioOutput(
+  buffer: AudioBuffer,
+  format: 'wav' | 'mp3' = 'wav'
+): Promise<{ blob: Blob; ext: 'wav' | 'mp3' }> {
+  if (format === 'mp3') {
+    const { audioBufferToMp3Blob } = await import('../advancedEncoders');
+    return { blob: await audioBufferToMp3Blob(buffer), ext: 'mp3' };
+  }
+  return { blob: audioBufferToWavBlob(buffer), ext: 'wav' };
+}
+
+export async function extractAudioFromVideo(
+  file: File,
+  format: 'wav' | 'mp3' = 'wav'
+): Promise<MediaOutput> {
   const buffer = await decodeAudioFile(file);
-  const blob = audioBufferToWavBlob(buffer);
+  const { blob, ext } = await encodeAudioOutput(buffer, format);
   return {
     blob,
-    filename: `${stripExt(file.name)}.wav`,
+    filename: `${stripExt(file.name)}.${ext}`,
     originalSize: file.size,
     previewUrl: URL.createObjectURL(blob),
     previewType: 'audio',
-    summary: `Extracted ${buffer.duration.toFixed(1)}s audio (${buffer.sampleRate} Hz, ${buffer.numberOfChannels}ch WAV).`
+    summary: `Extracted ${buffer.duration.toFixed(1)}s audio (${buffer.sampleRate} Hz, ${buffer.numberOfChannels}ch ${ext.toUpperCase()}, ${formatBytes(blob.size)}).`
   };
 }
 
@@ -333,7 +352,8 @@ export async function cutAndFadeAudio(
   endSec: number,
   volumePct: number,
   fadeInSec: number,
-  fadeOutSec: number
+  fadeOutSec: number,
+  format: 'wav' | 'mp3' = 'wav'
 ): Promise<MediaOutput> {
   const src = await decodeAudioFile(file);
   const s = Math.max(0, startSec);
@@ -361,18 +381,21 @@ export async function cutAndFadeAudio(
     }
   }
 
-  const blob = audioBufferToWavBlob(outBuf);
+  const { blob, ext } = await encodeAudioOutput(outBuf, format);
   return {
     blob,
-    filename: `${stripExt(file.name)}_edited.wav`,
+    filename: `${stripExt(file.name)}_edited.${ext}`,
     originalSize: file.size,
     previewUrl: URL.createObjectURL(blob),
     previewType: 'audio',
-    summary: `Trimmed to ${(e - s).toFixed(1)}s (volume ${volumePct}%, fade in ${fadeInSec}s / out ${fadeOutSec}s).`
+    summary: `Trimmed to ${(e - s).toFixed(1)}s ${ext.toUpperCase()} (volume ${volumePct}%, fade in ${fadeInSec}s / out ${fadeOutSec}s).`
   };
 }
 
-export async function mergeAudioFiles(files: File[]): Promise<MediaOutput> {
+export async function mergeAudioFiles(
+  files: File[],
+  format: 'wav' | 'mp3' = 'wav'
+): Promise<MediaOutput> {
   if (files.length < 2) throw new Error('Upload at least 2 audio files to merge.');
   const buffers = await Promise.all(files.map(decodeAudioFile));
   const sampleRate = buffers[0].sampleRate;
@@ -391,13 +414,13 @@ export async function mergeAudioFiles(files: File[]): Promise<MediaOutput> {
     cursor += buf.length;
   }
 
-  const blob = audioBufferToWavBlob(merged);
+  const { blob, ext } = await encodeAudioOutput(merged, format);
   return {
     blob,
-    filename: 'merged_audio.wav',
+    filename: `merged_audio.${ext}`,
     previewUrl: URL.createObjectURL(blob),
     previewType: 'audio',
-    summary: `Merged ${files.length} audio tracks (${(totalLen / sampleRate).toFixed(1)}s total).`
+    summary: `Merged ${files.length} audio tracks into ${ext.toUpperCase()} (${(totalLen / sampleRate).toFixed(1)}s total).`
   };
 }
 
@@ -405,7 +428,8 @@ export async function audioSpeedOrWaveform(
   file: File,
   mode: 'speed' | 'waveform',
   speedRate: number,
-  waveColor: string
+  waveColor: string,
+  format: 'wav' | 'mp3' = 'wav'
 ): Promise<MediaOutput> {
   const src = await decodeAudioFile(file);
 
@@ -455,13 +479,13 @@ export async function audioSpeedOrWaveform(
   node.connect(off.destination);
   node.start(0);
   const rendered = await off.startRendering();
-  const blob = audioBufferToWavBlob(rendered);
+  const { blob, ext } = await encodeAudioOutput(rendered, format);
 
   return {
     blob,
-    filename: `${stripExt(file.name)}_${rate}x.wav`,
+    filename: `${stripExt(file.name)}_${rate}x.${ext}`,
     previewUrl: URL.createObjectURL(blob),
     previewType: 'audio',
-    summary: `Adjusted audio speed to ${rate}x (${rendered.duration.toFixed(1)}s).`
+    summary: `Adjusted audio speed to ${rate}x ${ext.toUpperCase()} (${rendered.duration.toFixed(1)}s).`
   };
 }

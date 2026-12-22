@@ -115,6 +115,32 @@ export async function inspectAndStripExif(file: File): Promise<MediaOutput> {
   };
 }
 
+export async function inspectAndStripExifBatch(
+  files: File[],
+  onProgress?: (pct: number) => void
+): Promise<MediaOutput> {
+  if (files.length === 1) {
+    onProgress?.(100);
+    return inspectAndStripExif(files[0]);
+  }
+  const zip = new JSZip();
+  const reports: string[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const res = await inspectAndStripExif(files[i]);
+    if (res.blob && res.filename) zip.file(res.filename, res.blob);
+    if (res.previewText) reports.push(res.previewText);
+    onProgress?.(Math.round(((i + 1) / files.length) * 90));
+  }
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  onProgress?.(100);
+  return {
+    blob: zipBlob,
+    filename: 'exif_stripped_batch.zip',
+    previewText: reports.join('\n\n---\n\n'),
+    summary: `Stripped EXIF metadata from ${files.length} images (${formatBytes(zipBlob.size)} ZIP).`
+  };
+}
+
 export async function compareTwoImages(fileA: File, fileB: File): Promise<MediaOutput> {
   const [imgA, imgB] = await Promise.all([loadImageFromFile(fileA), loadImageFromFile(fileB)]);
   const w = Math.max(imgA.naturalWidth, imgB.naturalWidth);

@@ -256,6 +256,36 @@ export async function resizeMedia(
   return { ...res, previewType: 'image' };
 }
 
+export async function resizeMediaBatch(
+  files: File[],
+  width: number,
+  height: number,
+  pixelArt: boolean,
+  onProgress?: (pct: number) => void
+): Promise<MediaOutput> {
+  if (files.length === 1) {
+    return resizeMedia(files[0], width, height, pixelArt, onProgress);
+  }
+  const zip = new JSZip();
+  const gallery: { url: string; label: string }[] = [];
+  for (let i = 0; i < files.length; i++) {
+    const res = await resizeMedia(files[i], width, height, pixelArt);
+    if (res.blob && res.filename) {
+      zip.file(res.filename, res.blob);
+      if (i < 16 && res.previewUrl) gallery.push({ url: res.previewUrl, label: res.filename });
+    }
+    onProgress?.(Math.round(((i + 1) / files.length) * 90));
+  }
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  onProgress?.(100);
+  return {
+    blob: zipBlob,
+    filename: `resized_${width}x${height}.zip`,
+    gallery,
+    summary: `Batch resized ${files.length} files to ${width}x${height} px (${formatBytes(zipBlob.size)} ZIP).`
+  };
+}
+
 export async function cropMedia(
   file: File,
   marginsPct: { top: number; right: number; bottom: number; left: number },

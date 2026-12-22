@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Upload, X, ArrowUp, ArrowDown, File } from 'lucide-react';
 import { formatBytes } from '../lib/mediaUtils';
 
@@ -16,17 +16,39 @@ export const DropZone: React.FC<DropZoneProps> = ({
   multiple = false,
   files,
   onFilesChange,
-  label = 'Drop files here or click to browse',
+  label = 'Drop files here, click to browse, or press Ctrl+V',
   hint = 'Processed 100% locally in your browser'
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  const handleIncoming = (fileList: FileList | null) => {
+  const handleIncoming = (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
     const incoming = Array.from(fileList);
     onFilesChange(multiple ? [...files, ...incoming] : [incoming[0]]);
   };
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+      const items = Array.from(e.clipboardData?.items || []);
+      const pastedFiles: File[] = [];
+      for (const item of items) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) pastedFiles.push(f);
+        }
+      }
+      if (pastedFiles.length > 0) {
+        e.preventDefault();
+        handleIncoming(pastedFiles);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, multiple]);
 
   const move = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
