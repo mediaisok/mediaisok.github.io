@@ -73,6 +73,7 @@ for (const tool of tools) {
         applicationCategory: 'MultimediaApplication',
         operatingSystem: 'Any (Web Browser)',
         url: canonical,
+        image: `${SITE_URL}/icon-512.png`,
         description: desc,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         featureList: ['100% Client-Side Processing', 'Zero File Uploads', 'No Watermarks', 'Offline Capable']

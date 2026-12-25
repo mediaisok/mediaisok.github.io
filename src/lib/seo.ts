@@ -69,6 +69,7 @@ export function applySeoForTool(tool: ToolDefinition | null) {
           applicationCategory: 'MultimediaApplication',
           operatingSystem: 'Any (Web Browser)',
           url: canonical,
+          image: `${SITE_URL}/icon-512.png`,
           description: desc,
           offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
           featureList: ['100% Client-Side Processing', 'Zero File Uploads', 'No Watermarks', 'Offline Capable']
@@ -88,6 +89,7 @@ export function applySeoForTool(tool: ToolDefinition | null) {
       '@type': 'WebApplication',
       name: 'mediaisok.',
       url: `${SITE_URL}/`,
+      image: `${SITE_URL}/icon-512.png`,
       description: DEFAULT_DESC,
       applicationCategory: 'MultimediaApplication',
       operatingSystem: 'Any (Web Browser)',

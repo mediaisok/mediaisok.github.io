@@ -1,5 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#09090b"/>
-  <text x="108" y="340" font-family="Inter, system-ui, sans-serif" font-size="250" font-weight="700" fill="#fafafa">m</text>
-  <circle cx="388" cy="316" r="32" fill="#4f46e5"/>
+  <rect width="512" height="512" rx="116" fill="#09090b"/>
+  <rect x="10" y="10" width="492" height="492" rx="106" fill="none" stroke="#27272a" stroke-width="6"/>
+  <path
+    d="M104 184V328M104 236A52 52 0 0 1 208 236V328M208 236A52 52 0 0 1 312 236V328"
+    fill="none"
+    stroke="#fafafa"
+    stroke-width="46"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="398" cy="319" r="32" fill="#4f46e5"/>
 </svg>
