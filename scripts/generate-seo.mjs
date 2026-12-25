@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SITE_URL = 'https://mediaisok.arjunramphal.dev';
+const SITE_URL = 'https://mediaisok.github.io';
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, 'dist');
 const TOOLS_TS = path.join(ROOT, 'src', 'types', 'tools.ts');

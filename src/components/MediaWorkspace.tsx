@@ -191,7 +191,7 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
   const [waveColor, setWaveColor] = useState('#4f46e5');
 
   // Utilities
-  const [qrText, setQrText] = useState('https://mediaisok.arjunramphal.dev');
+  const [qrText, setQrText] = useState('https://mediaisok.github.io');
   const [qrSize, setQrSize] = useState(320);
   const [qrDark, setQrDark] = useState('#18181b');
   const [qrLight, setQrLight] = useState('#ffffff');

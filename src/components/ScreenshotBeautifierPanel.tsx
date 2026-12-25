@@ -26,7 +26,7 @@ export const ScreenshotBeautifierPanel: React.FC<ScreenshotBeautifierPanelProps>
   const [radius, setRadius] = useState(14);
   const [shadow, setShadow] = useState(32);
   const [windowBar, setWindowBar] = useState<'none' | 'macos' | 'minimal'>('macos');
-  const [title, setTitle] = useState('mediaisok.arjunramphal.dev');
+  const [title, setTitle] = useState('mediaisok.github.io');
   const [aspect, setAspect] = useState<'auto' | '16:9' | '4:3' | '1:1'>('auto');
   const [copied, setCopied] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);

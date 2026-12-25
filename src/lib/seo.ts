@@ -1,7 +1,7 @@
 import type { ToolDefinition } from '../types/tools';
 import { TOOLS } from '../types/tools';
 
-export const SITE_URL = 'https://mediaisok.arjunramphal.dev';
+export const SITE_URL = 'https://mediaisok.github.io';
 export const SITE_NAME = 'mediaisok.';
 const DEFAULT_TITLE = `mediaisok. | ${TOOLS.length} Free Client-Side GIF, Image, Video & Audio Tools`;
 const DEFAULT_DESC = `${TOOLS.length} free online GIF, image, video, audio, and text tools running 100% locally in your browser. Zero uploads, zero ads, zero watermarks.`;

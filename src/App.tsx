@@ -621,7 +621,7 @@ export default function App() {
 
       <footer className="mt-12 border-t border-zinc-200/70 py-6 dark:border-zinc-800/70">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-zinc-500 sm:px-6">
-          <span>mediaisok.arjunramphal.dev</span>
+          <span>mediaisok.github.io</span>
           <span>All {TOOLS.length} tools run 100% locally in your browser with zero uploads.</span>
         </div>
       </footer>
