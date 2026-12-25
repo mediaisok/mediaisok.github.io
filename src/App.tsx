@@ -18,13 +18,18 @@ import {
   Columns2,
   Maximize2,
   Crop,
+  Circle,
+  Frame,
   RotateCw,
   Scissors,
   Gauge,
   Rewind,
   Repeat,
+  Repeat2,
   ZoomIn,
   SlidersHorizontal,
+  Sparkle,
+  Highlighter,
   EyeOff,
   Square,
   Eraser,
@@ -32,35 +37,48 @@ import {
   Grid3x3,
   Sparkles,
   Shuffle,
+  FileVideo,
   Minimize2,
   Target,
   FileDown,
   FileCode,
   LayoutGrid,
+  LayoutDashboard,
   Table,
   Grid2x2,
+  Smile,
   Type,
   MessageSquare,
   RefreshCw,
+  FileAudio,
   Smartphone,
   PenTool,
+  Printer,
   Globe,
   Cpu,
   Code2,
+  Combine,
   Sliders,
   VolumeX,
+  Music2,
+  Captions,
   Images,
   Camera,
   PlaySquare,
   Mic,
   Music,
   AudioLines,
+  SlidersVertical,
+  RotateCcw,
+  Tv,
   Layers,
   Waves,
+  FileText,
   ScanText,
   AlignLeft,
   GitCompare,
   Binary,
+  Aperture,
   QrCode,
   ScanLine,
   Barcode,
@@ -71,6 +89,7 @@ import {
   FolderEdit
 } from 'lucide-react';
 import { CATEGORIES, TOOLS, type ToolCategory, type ToolDefinition, type ToolId } from './types/tools';
+import { applySeoForTool } from './lib/seo';
 
 const MediaWorkspace = lazy(() =>
   import('./components/MediaWorkspace').then((m) => ({ default: m.MediaWorkspace }))
@@ -87,13 +106,18 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Columns2,
   Maximize2,
   Crop,
+  Circle,
+  Frame,
   RotateCw,
   Scissors,
   Gauge,
   Rewind,
   Repeat,
+  Repeat2,
   ZoomIn,
   SlidersHorizontal,
+  Sparkle,
+  Highlighter,
   EyeOff,
   Square,
   Eraser,
@@ -101,35 +125,48 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   Grid3x3,
   Sparkles,
   Shuffle,
+  FileVideo,
   Minimize2,
   Target,
   FileDown,
   FileCode,
   LayoutGrid,
+  LayoutDashboard,
   Table,
   Grid2x2,
+  Smile,
   Type,
   MessageSquare,
   RefreshCw,
+  FileAudio,
   Smartphone,
   PenTool,
+  Printer,
   Globe,
   Cpu,
   Code2,
+  Combine,
   Sliders,
   VolumeX,
+  Music2,
+  Captions,
   Images,
   Camera,
   PlaySquare,
   Mic,
   Music,
   AudioLines,
+  SlidersVertical,
+  RotateCcw,
+  Tv,
   Layers,
   Waves,
+  FileText,
   ScanText,
   AlignLeft,
   GitCompare,
   Binary,
+  Aperture,
   QrCode,
   ScanLine,
   Barcode,
@@ -142,7 +179,9 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
 
 const PASTE_QUICK_TOOLS: { id: ToolId; label: string }[] = [
   { id: 'crop', label: 'Crop' },
-  { id: 'resize', label: 'Resize' },
+  { id: 'circle-crop', label: 'Circle Crop' },
+  { id: 'photo-annotator', label: 'Annotate' },
+  { id: 'meme-generator', label: 'Meme' },
   { id: 'image-compress', label: 'Compress' },
   { id: 'screenshot-beautifier', label: 'Beautify' },
   { id: 'bg-remove', label: 'Remove BG' },
@@ -150,10 +189,21 @@ const PASTE_QUICK_TOOLS: { id: ToolId; label: string }[] = [
   { id: 'qr-scanner', label: 'Scan QR' }
 ];
 
-function getToolFromHash(): ToolDefinition | null {
-  const hash = window.location.hash.replace(/^#\/?/, '').trim();
-  if (!hash) return null;
-  return TOOLS.find((t) => t.id === hash) || null;
+function getToolFromLocation(): ToolDefinition | null {
+  const pathSlug = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
+  if (pathSlug) {
+    const byPath = TOOLS.find((t) => t.id === pathSlug);
+    if (byPath) return byPath;
+  }
+  const hashSlug = window.location.hash.replace(/^#\/?/, '').trim();
+  if (hashSlug) {
+    const byHash = TOOLS.find((t) => t.id === hashSlug);
+    if (byHash) {
+      window.history.replaceState(null, '', `/${byHash.id}`);
+      return byHash;
+    }
+  }
+  return null;
 }
 
 function loadIdList(key: string): ToolId[] {
@@ -166,7 +216,7 @@ function loadIdList(key: string): ToolId[] {
 }
 
 export default function App() {
-  const [activeTool, setActiveTool] = useState<ToolDefinition | null>(() => getToolFromHash());
+  const [activeTool, setActiveTool] = useState<ToolDefinition | null>(() => getToolFromLocation());
   const [chainedFiles, setChainedFiles] = useState<File[] | undefined>(undefined);
   const [pastedFile, setPastedFile] = useState<{ file: File; url: string } | null>(null);
   const [pinnedIds, setPinnedIds] = useState<ToolId[]>(() => loadIdList('mediaisok_pinned'));
@@ -185,20 +235,26 @@ export default function App() {
     localStorage.setItem('mediaisok_theme', dark ? 'dark' : 'light');
   }, [dark]);
 
+  useEffect(() => {
+    applySeoForTool(activeTool);
+  }, [activeTool]);
+
   const openTool = (tool: ToolDefinition | null, initialFiles?: File[]) => {
     setActiveTool(tool);
     setChainedFiles(initialFiles);
     if (tool) {
-      if (window.location.hash !== `#${tool.id}`) {
-        window.history.pushState(null, '', `#${tool.id}`);
+      const targetPath = `/${tool.id}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(null, '', targetPath);
       }
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
       setRecentIds((prev) => {
         const next = [tool.id, ...prev.filter((id) => id !== tool.id)].slice(0, 6);
         localStorage.setItem('mediaisok_recent', JSON.stringify(next));
         return next;
       });
-    } else if (window.location.hash) {
-      window.history.pushState(null, '', window.location.pathname);
+    } else if (window.location.pathname !== '/' || window.location.hash) {
+      window.history.pushState(null, '', '/');
     }
   };
 
@@ -208,6 +264,7 @@ export default function App() {
   };
 
   const togglePin = (id: ToolId, e: React.MouseEvent) => {
+    e.preventDefault();
     e.stopPropagation();
     setPinnedIds((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
@@ -217,12 +274,16 @@ export default function App() {
   };
 
   useEffect(() => {
-    const onHashChange = () => {
-      setActiveTool(getToolFromHash());
+    const onNav = () => {
+      setActiveTool(getToolFromLocation());
       setChainedFiles(undefined);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onNav);
+    window.addEventListener('hashchange', onNav);
+    return () => {
+      window.removeEventListener('popstate', onNav);
+      window.removeEventListener('hashchange', onNav);
+    };
   }, []);
 
   useEffect(() => {
@@ -266,7 +327,9 @@ export default function App() {
       return (
         t.name.toLowerCase().includes(q) ||
         t.description.toLowerCase().includes(q) ||
-        t.category.toLowerCase().includes(q)
+        t.category.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q) ||
+        (t.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false)
       );
     });
   }, [category, query]);
@@ -285,21 +348,32 @@ export default function App() {
     [recentIds, pinnedIds]
   );
 
+  const relatedTools = useMemo(() => {
+    if (!activeTool) return [];
+    return TOOLS.filter((t) => t.category === activeTool.category && t.id !== activeTool.id).slice(0, 6);
+  }, [activeTool]);
+
+  const handleLinkClick = (e: React.MouseEvent, tool: ToolDefinition | null) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    openTool(tool);
+  };
+
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
       <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/85">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <button
-            type="button"
-            onClick={() => {
-              openTool(null);
+          <a
+            href="/"
+            onClick={(e) => {
+              handleLinkClick(e, null);
               setQuery('');
             }}
             className="flex items-center gap-1.5 text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
           >
             <span>mediaisok</span>
             <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />
-          </button>
+          </a>
 
           <div className="flex items-center gap-2">
             <a
@@ -324,20 +398,53 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
         {activeTool ? (
-          <Suspense
-            fallback={
-              <div className="flex items-center justify-center gap-2 py-24 text-xs text-zinc-500">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading workspace...
-              </div>
-            }
-          >
-            <MediaWorkspace
-              tool={activeTool}
-              initialFiles={chainedFiles}
-              onBack={() => openTool(null)}
-              onChainTool={handleChainTool}
-            />
-          </Suspense>
+          <div className="space-y-12">
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center gap-2 py-24 text-xs text-zinc-500">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading workspace...
+                </div>
+              }
+            >
+              <MediaWorkspace
+                tool={activeTool}
+                initialFiles={chainedFiles}
+                onBack={() => openTool(null)}
+                onChainTool={handleChainTool}
+              />
+            </Suspense>
+
+            {relatedTools.length > 0 && (
+              <nav aria-label="Related tools" className="border-t border-zinc-200/80 pt-8 dark:border-zinc-800/80">
+                <h2 className="mb-3 text-xs font-semibold tracking-wider text-zinc-500 uppercase">
+                  Related {CATEGORIES.find((c) => c.id === activeTool.category)?.label} Tools
+                </h2>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {relatedTools.map((rel) => {
+                    const RelIcon = ICON_MAP[rel.icon] || Film;
+                    return (
+                      <a
+                        key={rel.id}
+                        href={`/${rel.id}`}
+                        onClick={(e) => handleLinkClick(e, rel)}
+                        className="group flex items-start gap-3 rounded-xl border border-zinc-200/80 bg-white p-3.5 transition hover:border-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:border-zinc-500"
+                      >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-600 group-hover:text-indigo-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+                          <RelIcon className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{rel.name}</p>
+                          <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {rel.description}
+                          </p>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              </nav>
+            )}
+          </div>
         ) : (
           <div className="space-y-8">
             <section className="max-w-2xl space-y-3">
@@ -346,10 +453,10 @@ export default function App() {
                 {TOOLS.length} media tools. 100% client-side. Works offline.
               </div>
               <h1 className="text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl dark:text-zinc-100">
-                GIF, image, video & audio tools, minus the clutter.
+                GIF, image, video &amp; audio tools, minus the clutter.
               </h1>
               <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                Make, resize, crop, optimize, split, filter, convert, trim, and analyze media locally with zero ads or uploads. Press <kbd className="rounded border border-zinc-300 px-1 py-0.5 font-mono text-[10px] dark:border-zinc-700">Ctrl+V</kbd> anywhere to paste an image.
+                Compress, crop, convert, annotate, transcribe, and edit media locally with zero ads, watermarks, or uploads. Press <kbd className="rounded border border-zinc-300 px-1 py-0.5 font-mono text-[10px] dark:border-zinc-700">Ctrl+V</kbd> anywhere to paste an image.
               </p>
             </section>
 
@@ -406,14 +513,14 @@ export default function App() {
                       <Pin className="h-3 w-3 text-indigo-500" /> Pinned:
                     </span>
                     {pinnedTools.map((t) => (
-                      <button
+                      <a
                         key={t.id}
-                        type="button"
-                        onClick={() => openTool(t)}
+                        href={`/${t.id}`}
+                        onClick={(e) => handleLinkClick(e, t)}
                         className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:border-indigo-500 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-indigo-300"
                       >
                         {t.name}
-                      </button>
+                      </a>
                     ))}
                   </>
                 )}
@@ -423,14 +530,14 @@ export default function App() {
                       <Clock className="h-3 w-3" /> Recent:
                     </span>
                     {recentTools.map((t) => (
-                      <button
+                      <a
                         key={t.id}
-                        type="button"
-                        onClick={() => openTool(t)}
+                        href={`/${t.id}`}
+                        onClick={(e) => handleLinkClick(e, t)}
                         className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
                       >
                         {t.name}
-                      </button>
+                      </a>
                     ))}
                   </>
                 )}
@@ -445,7 +552,7 @@ export default function App() {
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search tools (press /)"
+                  placeholder="Search tools, e.g. discord, circle crop, wav to mp3 (/)"
                   className="w-full rounded-xl border border-zinc-200 bg-white py-2.5 pr-4 pl-10 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:border-zinc-400"
                 />
               </div>
@@ -473,18 +580,11 @@ export default function App() {
                 const Icon = ICON_MAP[tool.icon] || Film;
                 const isPinned = pinnedIds.includes(tool.id);
                 return (
-                  <div
+                  <a
                     key={tool.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openTool(tool)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openTool(tool);
-                      }
-                    }}
-                    className="group relative flex cursor-pointer flex-col items-start rounded-xl border border-zinc-200/90 bg-white p-4 text-left transition-all hover:border-zinc-900 hover:shadow-xs dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-400"
+                    href={`/${tool.id}`}
+                    onClick={(e) => handleLinkClick(e, tool)}
+                    className="group relative flex flex-col items-start rounded-xl border border-zinc-200/90 bg-white p-4 text-left transition-all hover:border-zinc-900 hover:shadow-xs dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-400"
                   >
                     <button
                       type="button"
@@ -505,7 +605,7 @@ export default function App() {
                     <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                       {tool.description}
                     </p>
-                  </div>
+                  </a>
                 );
               })}
             </section>
@@ -522,7 +622,7 @@ export default function App() {
       <footer className="mt-12 border-t border-zinc-200/70 py-6 dark:border-zinc-800/70">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 text-xs text-zinc-500 sm:px-6">
           <span>mediaisok.arjunramphal.dev</span>
-          <span>All processing runs locally in your browser.</span>
+          <span>All {TOOLS.length} tools run 100% locally in your browser with zero uploads.</span>
         </div>
       </footer>
     </div>

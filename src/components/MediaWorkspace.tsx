@@ -24,6 +24,12 @@ const QrScannerPanel = lazy(() => import('./QrScannerPanel').then((m) => ({ defa
 const ScreenshotBeautifierPanel = lazy(() => import('./ScreenshotBeautifierPanel').then((m) => ({ default: m.ScreenshotBeautifierPanel })));
 const OcrPanel = lazy(() => import('./OcrPanel').then((m) => ({ default: m.OcrPanel })));
 const AudioRecorderPanel = lazy(() => import('./AudioRecorderPanel').then((m) => ({ default: m.AudioRecorderPanel })));
+const CircleCropPanel = lazy(() => import('./CircleCropPanel').then((m) => ({ default: m.CircleCropPanel })));
+const PhotoAnnotatorPanel = lazy(() => import('./PhotoAnnotatorPanel').then((m) => ({ default: m.PhotoAnnotatorPanel })));
+const MemeGeneratorPanel = lazy(() => import('./MemeGeneratorPanel').then((m) => ({ default: m.MemeGeneratorPanel })));
+const SubtitlesPanel = lazy(() => import('./SubtitlesPanel').then((m) => ({ default: m.SubtitlesPanel })));
+const WebcamBoothPanel = lazy(() => import('./WebcamBoothPanel').then((m) => ({ default: m.WebcamBoothPanel })));
+const WhisperTranscribePanel = lazy(() => import('./WhisperTranscribePanel').then((m) => ({ default: m.WhisperTranscribePanel })));
 
 interface MediaWorkspaceProps {
   tool: ToolDefinition;
@@ -44,19 +50,25 @@ const CHAIN_SUGGESTIONS: Record<string, { id: ToolId; label: string }[]> = {
   image: [
     { id: 'image-compress', label: 'Compress' },
     { id: 'crop', label: 'Crop' },
-    { id: 'resize', label: 'Resize' },
-    { id: 'effects', label: 'Effects' },
-    { id: 'screenshot-beautifier', label: 'Beautify' },
-    { id: 'add-text', label: 'Add Text' }
+    { id: 'circle-crop', label: 'Circle Crop' },
+    { id: 'photo-annotator', label: 'Annotate' },
+    { id: 'meme-generator', label: 'Meme' },
+    { id: 'square-fit', label: 'Square Fit' },
+    { id: 'screenshot-beautifier', label: 'Beautify' }
   ],
   video: [
+    { id: 'video-compress', label: 'Compress Video' },
     { id: 'video-to-gif', label: 'Video to GIF' },
+    { id: 'video-crop', label: 'Crop Video' },
     { id: 'video-cut', label: 'Cut Video' },
     { id: 'video-to-audio', label: 'Extract Audio' }
   ],
   audio: [
+    { id: 'audio-eq-denoise', label: 'EQ / Bass Boost' },
     { id: 'audio-cut-fade', label: 'Cut / Fade' },
-    { id: 'audio-speed-waveform', label: 'Speed / Waveform' }
+    { id: 'audio-converter', label: 'Convert Format' },
+    { id: 'audio-to-video', label: 'Audiogram' },
+    { id: 'audio-transcribe', label: 'Transcribe' }
   ]
 };
 
@@ -195,6 +207,43 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
   const [renameReplace, setRenameReplace] = useState('');
   const [renameNum, setRenameNum] = useState(true);
 
+  // Pro Media Tools state
+  const [vidTargetMb, setVidTargetMb] = useState(10);
+  const [vidMaxH, setVidMaxH] = useState(720);
+  const [vidLoopMode, setVidLoopMode] = useState<'loop' | 'reverse'>('loop');
+  const [vidLoopCount, setVidLoopCount] = useState(3);
+  const [vidAudioFile, setVidAudioFile] = useState<File | null>(null);
+  const [vidOrigVol, setVidOrigVol] = useState(30);
+  const [vidMusicVol, setVidMusicVol] = useState(100);
+  const [convKbps, setConvKbps] = useState(192);
+  const [convSampleRate, setConvSampleRate] = useState(0);
+  const [convChannels, setConvChannels] = useState<'keep' | 'mono' | 'stereo'>('keep');
+  const [eqBass, setEqBass] = useState(6);
+  const [eqLowMid, setEqLowMid] = useState(0);
+  const [eqMid, setEqMid] = useState(0);
+  const [eqHighMid, setEqHighMid] = useState(2);
+  const [eqTreble, setEqTreble] = useState(2);
+  const [eqHighPass, setEqHighPass] = useState(0);
+  const [eqCompress, setEqCompress] = useState(false);
+  const [audioRevMode, setAudioRevMode] = useState<'reverse' | 'loop' | 'ringtone'>('reverse');
+  const [audioLoops, setAudioLoops] = useState(3);
+  const [audioXfade, setAudioXfade] = useState(0.5);
+  const [audiogramCover, setAudiogramCover] = useState<File | null>(null);
+  const [audiogramBg, setAudiogramBg] = useState('#09090b');
+  const [audiogramAccent, setAudiogramAccent] = useState('#6366f1');
+  const [audiogramStyle, setAudiogramStyle] = useState<'bars' | 'wave'>('bars');
+  const [audiogramAspect, setAudiogramAspect] = useState<'16:9' | '1:1' | '9:16'>('16:9');
+  const [audiogramTitle, setAudiogramTitle] = useState('');
+  const [bokehBlur, setBokehBlur] = useState(14);
+  const [bokehColorSplash, setBokehColorSplash] = useState(false);
+  const [sqAspect, setSqAspect] = useState<'1:1' | '4:5' | '9:16' | '16:9'>('1:1');
+  const [sqFill, setSqFill] = useState<'blur' | 'solid' | 'polaroid'>('blur');
+  const [sqBgColor, setSqBgColor] = useState('#ffffff');
+  const [sqPadding, setSqPadding] = useState(4);
+  const [splitGridRows, setSplitGridRows] = useState(3);
+  const [splitGridCols, setSplitGridCols] = useState(3);
+  const [targetDpi, setTargetDpi] = useState(300);
+
   useEffect(() => {
     setFiles(initialFiles ?? []);
   }, [tool.id, initialFiles]);
@@ -259,6 +308,39 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           onChainOutput={(b, name) => chainBlobToTool('audio-cut-fade', b, name)}
         />
       );
+    } else if (tool.id === 'circle-crop') {
+      panel = (
+        <CircleCropPanel
+          initialFiles={initialFiles}
+          onChainOutput={(b, name) => chainBlobToTool('image-compress', b, name)}
+        />
+      );
+    } else if (tool.id === 'photo-annotator') {
+      panel = (
+        <PhotoAnnotatorPanel
+          initialFiles={initialFiles}
+          onChainOutput={(b, name) => chainBlobToTool('screenshot-beautifier', b, name)}
+        />
+      );
+    } else if (tool.id === 'meme-generator') {
+      panel = (
+        <MemeGeneratorPanel
+          initialFiles={initialFiles}
+          onChainOutput={(b, name) =>
+            chainBlobToTool(b.type === 'image/gif' ? 'gif-optimize' : 'image-compress', b, name)
+          }
+        />
+      );
+    } else if (tool.id === 'video-subtitles') {
+      panel = <SubtitlesPanel />;
+    } else if (tool.id === 'webcam-booth') {
+      panel = (
+        <WebcamBoothPanel
+          onChainOutput={(b, name) => chainBlobToTool('circle-crop', b, name)}
+        />
+      );
+    } else if (tool.id === 'audio-transcribe') {
+      panel = <WhisperTranscribePanel initialFiles={initialFiles} />;
     }
     if (!panel) return null;
     return (
@@ -582,6 +664,96 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
           setProgress(100);
           break;
         }
+        case 'video-compress': {
+          const { compressVideoInBrowser } = await import('../lib/engines/proMediaEngine');
+          res = await compressVideoInBrowser(f, { targetMb: vidTargetMb, maxHeight: vidMaxH, format: vidFormat }, setProgress);
+          break;
+        }
+        case 'video-crop': {
+          const { cropVideoInBrowser } = await import('../lib/engines/proMediaEngine');
+          res = await cropVideoInBrowser(f, cropMargins, vidFormat, setProgress);
+          break;
+        }
+        case 'video-merge': {
+          const { mergeVideosInBrowser } = await import('../lib/engines/proMediaEngine');
+          res = await mergeVideosInBrowser(files, setProgress);
+          break;
+        }
+        case 'video-loop-reverse': {
+          const { loopOrReverseVideoInBrowser } = await import('../lib/engines/proMediaEngine');
+          res = await loopOrReverseVideoInBrowser(f, vidLoopMode, vidLoopCount, 20, setProgress);
+          break;
+        }
+        case 'video-add-audio': {
+          if (!vidAudioFile) throw new Error('Select a music/audio track in Settings first.');
+          const { addOrReplaceVideoAudio } = await import('../lib/engines/proMediaEngine');
+          res = await addOrReplaceVideoAudio(f, vidAudioFile, vidOrigVol, vidMusicVol, setProgress);
+          break;
+        }
+        case 'audio-converter': {
+          const { convertAudioBatch } = await import('../lib/engines/proMediaEngine');
+          res = await convertAudioBatch(files, audioFormat, convKbps, convSampleRate, convChannels, setProgress);
+          break;
+        }
+        case 'audio-eq-denoise': {
+          const { applyAudioEqAndCleanup } = await import('../lib/engines/proMediaEngine');
+          res = await applyAudioEqAndCleanup(
+            f,
+            {
+              bass60: eqBass,
+              lowMid230: eqLowMid,
+              mid910: eqMid,
+              highMid3600: eqHighMid,
+              treble14000: eqTreble,
+              highPassHz: eqHighPass,
+              compress: eqCompress,
+              format: audioFormat
+            },
+            setProgress
+          );
+          break;
+        }
+        case 'audio-reverse-loop': {
+          const { reverseOrLoopAudio } = await import('../lib/engines/proMediaEngine');
+          res = await reverseOrLoopAudio(f, audioRevMode, audioLoops, audioXfade, startSec, audioFormat, setProgress);
+          break;
+        }
+        case 'audio-to-video': {
+          const { createAudiogramVideo } = await import('../lib/engines/proMediaEngine');
+          res = await createAudiogramVideo(
+            f,
+            audiogramCover,
+            {
+              bgColor: audiogramBg,
+              accentColor: audiogramAccent,
+              style: audiogramStyle,
+              aspect: audiogramAspect,
+              title: audiogramTitle
+            },
+            setProgress
+          );
+          break;
+        }
+        case 'blur-background': {
+          const { applyAiBlurBackground } = await import('../lib/engines/proMediaEngine');
+          res = await applyAiBlurBackground(f, bokehBlur, bokehColorSplash, setProgress);
+          break;
+        }
+        case 'square-fit': {
+          const { applySquareFitBatch } = await import('../lib/engines/proMediaEngine');
+          res = await applySquareFitBatch(files, sqAspect, sqFill, sqBgColor, sqPadding, setProgress);
+          break;
+        }
+        case 'photo-splitter': {
+          const { splitPhotoGrid } = await import('../lib/engines/proMediaEngine');
+          res = await splitPhotoGrid(f, splitGridRows, splitGridCols, splitFmt, setProgress);
+          break;
+        }
+        case 'image-dpi': {
+          const { changeImageDpiBatch } = await import('../lib/engines/proMediaEngine');
+          res = await changeImageDpiBatch(files, targetDpi, setProgress);
+          break;
+        }
       }
 
       if (res) setOutput(res);
@@ -624,7 +796,7 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
 
   const canRun = tool.noFileRequired
     ? true
-    : tool.id === 'combine-gifs' || tool.id === 'compare-images' || tool.id === 'audio-merge'
+    : tool.id === 'combine-gifs' || tool.id === 'compare-images' || tool.id === 'audio-merge' || tool.id === 'video-merge'
       ? files.length >= 2
       : files.length > 0;
 
@@ -683,35 +855,41 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                 </div>
 
                 {files[0]?.type.startsWith('video/') ? (
-                  <div className="space-y-3">
-                    <video
-                      src={previewSrc}
-                      controls
-                      onLoadedMetadata={(e) => {
-                        const d = Number(e.currentTarget.duration.toFixed(1));
-                        if (d > 0) {
-                          setMediaDuration(d);
-                          setStartSec(0);
-                          setEndSec(tool.id === 'video-to-gif' ? Math.min(d, 5) : d);
-                        }
-                      }}
-                      onTimeUpdate={(e) => {
-                        if (tool.id === 'video-screenshot') setStartSec(Number(e.currentTarget.currentTime.toFixed(2)));
-                      }}
-                      className="mx-auto max-h-[420px] rounded-lg bg-black"
-                    />
-                    {(tool.id === 'video-cut' || tool.id === 'video-to-gif') && (
-                      <VisualTrimTimeline
-                        duration={mediaDuration}
-                        startSec={startSec}
-                        endSec={endSec}
-                        onChange={(s, e) => {
-                          setStartSec(s);
-                          setEndSec(e);
+                  tool.id === 'video-crop' ? (
+                    <div className="flex justify-center">
+                      <InteractiveCropBox src={previewSrc} margins={cropMargins} onChange={setCropMargins} mediaType="video" />
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <video
+                        src={previewSrc}
+                        controls
+                        onLoadedMetadata={(e) => {
+                          const d = Number(e.currentTarget.duration.toFixed(1));
+                          if (d > 0) {
+                            setMediaDuration(d);
+                            setStartSec(0);
+                            setEndSec(tool.id === 'video-to-gif' ? Math.min(d, 5) : d);
+                          }
                         }}
+                        onTimeUpdate={(e) => {
+                          if (tool.id === 'video-screenshot') setStartSec(Number(e.currentTarget.currentTime.toFixed(2)));
+                        }}
+                        className="mx-auto max-h-[420px] rounded-lg bg-black"
                       />
-                    )}
-                  </div>
+                      {(tool.id === 'video-cut' || tool.id === 'video-to-gif') && (
+                        <VisualTrimTimeline
+                          duration={mediaDuration}
+                          startSec={startSec}
+                          endSec={endSec}
+                          onChange={(s, e) => {
+                            setStartSec(s);
+                            setEndSec(e);
+                          }}
+                        />
+                      )}
+                    </div>
+                  )
                 ) : files[0]?.type.startsWith('audio/') ? (
                   <div className="space-y-3">
                     <audio
@@ -742,6 +920,25 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                 ) : tool.id === 'crop' ? (
                   <div className="flex justify-center">
                     <InteractiveCropBox src={previewSrc} margins={cropMargins} onChange={setCropMargins} />
+                  </div>
+                ) : tool.id === 'photo-splitter' ? (
+                  <div className="flex justify-center">
+                    <div className="relative inline-block overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
+                      <img src={previewSrc} alt="Grid preview" className="block max-h-[440px] w-auto" />
+                      <div
+                        className="pointer-events-none absolute inset-0 grid"
+                        style={{
+                          gridTemplateColumns: `repeat(${splitGridCols}, minmax(0, 1fr))`,
+                          gridTemplateRows: `repeat(${splitGridRows}, minmax(0, 1fr))`
+                        }}
+                      >
+                        {Array.from({ length: splitGridRows * splitGridCols }).map((_, i) => (
+                          <div key={i} className="flex items-center justify-center border border-indigo-500/80 bg-indigo-500/5 font-mono text-xs font-bold text-white drop-shadow">
+                            {i + 1}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex justify-center">
@@ -1576,6 +1773,357 @@ export const MediaWorkspace: React.FC<MediaWorkspaceProps> = ({
                       <input type="checkbox" checked={renameNum} onChange={(e) => setRenameNum(e.target.checked)} />
                       Append sequential numbering (_001)
                     </label>
+                  </>
+                )}
+
+                {tool.id === 'video-compress' && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        ['Discord (10MB)', 9.5, 720],
+                        ['WhatsApp (16MB)', 15, 720],
+                        ['Email (25MB)', 23, 1080]
+                      ].map(([lbl, mb, h]) => (
+                        <button
+                          key={String(lbl)}
+                          type="button"
+                          onClick={() => {
+                            setVidTargetMb(Number(mb));
+                            setVidMaxH(Number(h));
+                          }}
+                          className="rounded-md border border-zinc-200 px-2 py-1 text-[11px] hover:border-indigo-500 dark:border-zinc-700"
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Target Size (MB)</label>
+                        <input type="number" step="0.5" min={0.5} value={vidTargetMb} onChange={(e) => setVidTargetMb(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1.5 dark:border-zinc-700" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Max Height</label>
+                        <select value={vidMaxH} onChange={(e) => setVidMaxH(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                          <option value={0}>Original</option>
+                          <option value={1080}>1080p</option>
+                          <option value={720}>720p</option>
+                          <option value={480}>480p</option>
+                        </select>
+                      </div>
+                    </div>
+                    <select value={vidFormat} onChange={(e) => setVidFormat(e.target.value as 'webm' | 'mp4')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="webm">WebM (With Audio)</option>
+                      <option value="mp4">MP4 H.264 (Fast WebCodecs)</option>
+                    </select>
+                  </>
+                )}
+
+                {tool.id === 'video-crop' && (
+                  <select value={vidFormat} onChange={(e) => setVidFormat(e.target.value as 'webm' | 'mp4')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                    <option value="webm">WebM (With Audio)</option>
+                    <option value="mp4">MP4 H.264 (Fast WebCodecs)</option>
+                  </select>
+                )}
+
+                {tool.id === 'video-loop-reverse' && (
+                  <>
+                    <select value={vidLoopMode} onChange={(e) => setVidLoopMode(e.target.value as 'loop' | 'reverse')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="loop">Loop Video (Repeat Cycles)</option>
+                      <option value="reverse">Reverse Video (Play Backwards)</option>
+                    </select>
+                    {vidLoopMode === 'loop' && (
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Loop Count ({vidLoopCount}x)</label>
+                        <input type="range" min={2} max={10} value={vidLoopCount} onChange={(e) => setVidLoopCount(Number(e.target.value))} className="w-full" />
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {tool.id === 'video-add-audio' && (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Music / Replacement Audio File</label>
+                      <input type="file" accept="audio/*" onChange={(e) => setVidAudioFile(e.target.files?.[0] || null)} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Original Video Audio ({vidOrigVol}%)</label>
+                      <input type="range" min={0} max={150} value={vidOrigVol} onChange={(e) => setVidOrigVol(Number(e.target.value))} className="w-full" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Added Music Volume ({vidMusicVol}%)</label>
+                      <input type="range" min={10} max={150} value={vidMusicVol} onChange={(e) => setVidMusicVol(Number(e.target.value))} className="w-full" />
+                    </div>
+                  </>
+                )}
+
+                {tool.id === 'audio-converter' && (
+                  <>
+                    <select value={audioFormat} onChange={(e) => setAudioFormat(e.target.value as 'mp3' | 'wav')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="mp3">Convert to MP3</option>
+                      <option value="wav">Convert to WAV (Lossless)</option>
+                    </select>
+                    {audioFormat === 'mp3' && (
+                      <select value={convKbps} onChange={(e) => setConvKbps(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value={128}>128 kbps (Compact)</option>
+                        <option value={192}>192 kbps (Standard)</option>
+                        <option value={320}>320 kbps (High Quality)</option>
+                      </select>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={convChannels} onChange={(e) => setConvChannels(e.target.value as typeof convChannels)} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value="keep">Keep Channels</option>
+                        <option value="mono">Mono</option>
+                        <option value="stereo">Stereo</option>
+                      </select>
+                      <select value={convSampleRate} onChange={(e) => setConvSampleRate(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value={0}>Original Hz</option>
+                        <option value={44100}>44.1 kHz</option>
+                        <option value={48000}>48 kHz</option>
+                        <option value={22050}>22.05 kHz</option>
+                      </select>
+                    </div>
+                  </>
+                )}
+
+                {tool.id === 'audio-eq-denoise' && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        ['Bass Boost', 12, 4, 0, 0, 2, 0, true],
+                        ['Vocal Clarity', -4, -2, 3, 6, 4, 100, true],
+                        ['Podcast', -3, 0, 2, 5, 2, 90, true],
+                        ['Lo-Fi', 4, 2, -2, -6, -10, 0, false],
+                        ['Flat', 0, 0, 0, 0, 0, 0, false]
+                      ].map(([name, b, lm, m, hm, t, hp, cmp]) => (
+                        <button
+                          key={String(name)}
+                          type="button"
+                          onClick={() => {
+                            setEqBass(Number(b));
+                            setEqLowMid(Number(lm));
+                            setEqMid(Number(m));
+                            setEqHighMid(Number(hm));
+                            setEqTreble(Number(t));
+                            setEqHighPass(Number(hp));
+                            setEqCompress(Boolean(cmp));
+                          }}
+                          className="rounded-md border border-zinc-200 px-2 py-1 text-[11px] hover:border-indigo-500 dark:border-zinc-700"
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    {(
+                      [
+                        ['Bass (60Hz)', eqBass, setEqBass],
+                        ['Low-Mid (230Hz)', eqLowMid, setEqLowMid],
+                        ['Mid (910Hz)', eqMid, setEqMid],
+                        ['Presence (3.6kHz)', eqHighMid, setEqHighMid],
+                        ['Treble (14kHz)', eqTreble, setEqTreble]
+                      ] as const
+                    ).map(([label, val, setter]) => (
+                      <div key={label}>
+                        <label className="flex justify-between text-zinc-500">
+                          <span>{label}</span>
+                          <span className="font-mono">{val > 0 ? `+${val}` : val} dB</span>
+                        </label>
+                        <input type="range" min={-12} max={18} value={val} onChange={(e) => setter(Number(e.target.value))} className="w-full" />
+                      </div>
+                    ))}
+                    <div>
+                      <label className="flex justify-between text-zinc-500">
+                        <span>Rumble / Hum Filter (High-Pass)</span>
+                        <span className="font-mono">{eqHighPass === 0 ? 'Off' : `${eqHighPass} Hz`}</span>
+                      </label>
+                      <input type="range" min={0} max={200} step={10} value={eqHighPass} onChange={(e) => setEqHighPass(Number(e.target.value))} className="w-full" />
+                    </div>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={eqCompress} onChange={(e) => setEqCompress(e.target.checked)} />
+                      Volume leveling compressor
+                    </label>
+                    <select value={audioFormat} onChange={(e) => setAudioFormat(e.target.value as 'mp3' | 'wav')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="mp3">Export MP3</option>
+                      <option value="wav">Export WAV</option>
+                    </select>
+                  </>
+                )}
+
+                {tool.id === 'audio-reverse-loop' && (
+                  <>
+                    <select value={audioRevMode} onChange={(e) => setAudioRevMode(e.target.value as typeof audioRevMode)} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="reverse">Reverse Audio (Backwards)</option>
+                      <option value="loop">Loop Track (With Crossfade)</option>
+                      <option value="ringtone">30-Second Ringtone Maker</option>
+                    </select>
+                    {audioRevMode === 'loop' && (
+                      <>
+                        <div>
+                          <label className="mb-1 block text-zinc-500">Loop Count ({audioLoops}x)</label>
+                          <input type="range" min={2} max={10} value={audioLoops} onChange={(e) => setAudioLoops(Number(e.target.value))} className="w-full" />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-zinc-500">Crossfade ({audioXfade}s)</label>
+                          <input type="range" min={0} max={3} step={0.1} value={audioXfade} onChange={(e) => setAudioXfade(Number(e.target.value))} className="w-full" />
+                        </div>
+                      </>
+                    )}
+                    {audioRevMode === 'ringtone' && (
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Start Timestamp (sec)</label>
+                        <input type="number" min={0} step={0.5} value={startSec} onChange={(e) => setStartSec(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 dark:border-zinc-700" />
+                      </div>
+                    )}
+                    <select value={audioFormat} onChange={(e) => setAudioFormat(e.target.value as 'mp3' | 'wav')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="mp3">Export MP3</option>
+                      <option value="wav">Export WAV</option>
+                    </select>
+                  </>
+                )}
+
+                {tool.id === 'audio-to-video' && (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Optional Cover Image</label>
+                      <input type="file" accept="image/*" onChange={(e) => setAudiogramCover(e.target.files?.[0] || null)} className="w-full" />
+                    </div>
+                    <input type="text" value={audiogramTitle} onChange={(e) => setAudiogramTitle(e.target.value)} placeholder="Track / Podcast Title (optional)" className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 dark:border-zinc-700" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={audiogramStyle} onChange={(e) => setAudiogramStyle(e.target.value as 'bars' | 'wave')} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value="bars">Frequency Bars</option>
+                        <option value="wave">Oscilloscope Wave</option>
+                      </select>
+                      <select value={audiogramAspect} onChange={(e) => setAudiogramAspect(e.target.value as typeof audiogramAspect)} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value="16:9">16:9 YouTube</option>
+                        <option value="1:1">1:1 Square</option>
+                        <option value="9:16">9:16 Reels/Shorts</option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-zinc-500">Background</span>
+                        <input type="color" value={audiogramBg} onChange={(e) => setAudiogramBg(e.target.value)} className="h-8 w-full cursor-pointer rounded" />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-zinc-500">Visualizer Color</span>
+                        <input type="color" value={audiogramAccent} onChange={(e) => setAudiogramAccent(e.target.value)} className="h-8 w-full cursor-pointer rounded" />
+                      </label>
+                    </div>
+                  </>
+                )}
+
+                {tool.id === 'blur-background' && (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Background Blur ({bokehBlur}px)</label>
+                      <input type="range" min={0} max={36} value={bokehBlur} onChange={(e) => setBokehBlur(Number(e.target.value))} className="w-full" />
+                    </div>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={bokehColorSplash} onChange={(e) => setBokehColorSplash(e.target.checked)} />
+                      Color Splash (Black & White background)
+                    </label>
+                    <p className="rounded-lg bg-zinc-50 p-2.5 text-[11px] text-zinc-500 dark:bg-zinc-950">
+                      Uses local AI foreground segmentation to keep your subject crisp while blurring or desaturating the background.
+                    </p>
+                  </>
+                )}
+
+                {tool.id === 'square-fit' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={sqAspect} onChange={(e) => setSqAspect(e.target.value as typeof sqAspect)} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value="1:1">1:1 Square</option>
+                        <option value="4:5">4:5 Instagram Portrait</option>
+                        <option value="9:16">9:16 Story / Reels</option>
+                        <option value="16:9">16:9 Widescreen</option>
+                      </select>
+                      <select value={sqFill} onChange={(e) => setSqFill(e.target.value as typeof sqFill)} className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                        <option value="blur">Blurred Fill</option>
+                        <option value="solid">Solid Color Border</option>
+                        <option value="polaroid">Polaroid Frame</option>
+                      </select>
+                    </div>
+                    {sqFill === 'solid' && (
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Border Color</label>
+                        <input type="color" value={sqBgColor} onChange={(e) => setSqBgColor(e.target.value)} className="h-8 w-full cursor-pointer rounded" />
+                      </div>
+                    )}
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Margin / Padding ({sqPadding}%)</label>
+                      <input type="range" min={0} max={20} value={sqPadding} onChange={(e) => setSqPadding(Number(e.target.value))} className="w-full" />
+                    </div>
+                  </>
+                )}
+
+                {tool.id === 'photo-splitter' && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        ['3x3 Grid', 3, 3],
+                        ['3x1 Carousel', 1, 3],
+                        ['2x1 Halves', 1, 2],
+                        ['1x2 Vertical', 2, 1],
+                        ['2x2 Quad', 2, 2]
+                      ].map(([label, r, c]) => (
+                        <button
+                          key={String(label)}
+                          type="button"
+                          onClick={() => {
+                            setSplitGridRows(Number(r));
+                            setSplitGridCols(Number(c));
+                          }}
+                          className="rounded-md border border-zinc-200 px-2 py-1 text-[11px] hover:border-indigo-500 dark:border-zinc-700"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Rows</label>
+                        <input type="number" min={1} max={10} value={splitGridRows} onChange={(e) => setSplitGridRows(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1.5 dark:border-zinc-700" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-zinc-500">Columns</label>
+                        <input type="number" min={1} max={10} value={splitGridCols} onChange={(e) => setSplitGridCols(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-transparent px-2.5 py-1.5 dark:border-zinc-700" />
+                      </div>
+                    </div>
+                    <select value={splitFmt} onChange={(e) => setSplitFmt(e.target.value as 'png' | 'jpeg')} className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-950">
+                      <option value="png">PNG (Lossless)</option>
+                      <option value="jpeg">JPG (Smaller)</option>
+                    </select>
+                  </>
+                )}
+
+                {tool.id === 'image-dpi' && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[72, 150, 300, 600].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setTargetDpi(d)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                            targetDpi === d
+                              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                              : 'border border-zinc-200 dark:border-zinc-700'
+                          }`}
+                        >
+                          {d} DPI
+                        </button>
+                      ))}
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-zinc-500">Custom DPI</label>
+                      <input type="number" min={36} max={2400} value={targetDpi} onChange={(e) => setTargetDpi(Number(e.target.value))} className="w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-1.5 dark:border-zinc-700" />
+                    </div>
+                    {resizeW > 0 && resizeH > 0 && (
+                      <p className="rounded-lg bg-zinc-50 p-2.5 font-mono text-[11px] text-zinc-500 dark:bg-zinc-950">
+                        Print size at {targetDpi} DPI: {(resizeW / targetDpi).toFixed(2)}" x {(resizeH / targetDpi).toFixed(2)}"
+                      </p>
+                    )}
                   </>
                 )}
               </div>

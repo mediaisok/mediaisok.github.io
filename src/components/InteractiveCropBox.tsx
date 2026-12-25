@@ -11,6 +11,7 @@ interface InteractiveCropBoxProps {
   src: string;
   margins: CropMargins;
   onChange: (next: CropMargins) => void;
+  mediaType?: 'image' | 'video';
 }
 
 const ASPECT_PRESETS: { label: string; ratio: number | null }[] = [
@@ -24,21 +25,27 @@ const ASPECT_PRESETS: { label: string; ratio: number | null }[] = [
 
 type DragMode = 'move' | 'nw' | 'ne' | 'sw' | 'se' | null;
 
-export const InteractiveCropBox: React.FC<InteractiveCropBoxProps> = ({ src, margins, onChange }) => {
+export const InteractiveCropBox: React.FC<InteractiveCropBoxProps> = ({
+  src,
+  margins,
+  onChange,
+  mediaType = 'image'
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [dragMode, setDragMode] = useState<DragMode>(null);
   const dragOrigin = useRef<{ x: number; y: number; start: CropMargins } | null>(null);
 
   const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
   const applyAspect = (ratio: number | null) => {
-    if (!ratio || !imgRef.current) {
+    const iw = mediaType === 'video' ? videoRef.current?.videoWidth || 1 : imgRef.current?.naturalWidth || 1;
+    const ih = mediaType === 'video' ? videoRef.current?.videoHeight || 1 : imgRef.current?.naturalHeight || 1;
+    if (!ratio || iw <= 1 || ih <= 1) {
       onChange({ top: 0, right: 0, bottom: 0, left: 0 });
       return;
     }
-    const iw = imgRef.current.naturalWidth || 1;
-    const ih = imgRef.current.naturalHeight || 1;
     const imgRatio = iw / ih;
 
     if (imgRatio > ratio) {
@@ -130,13 +137,25 @@ export const InteractiveCropBox: React.FC<InteractiveCropBoxProps> = ({ src, mar
         onPointerUp={endDrag}
         className="relative inline-block max-w-full select-none overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800"
       >
-        <img
-          ref={imgRef}
-          src={src}
-          alt="Crop preview"
-          draggable={false}
-          className="block max-h-80 w-auto max-w-full object-contain"
-        />
+        {mediaType === 'video' ? (
+          <video
+            ref={videoRef}
+            src={src}
+            muted
+            playsInline
+            loop
+            autoPlay
+            className="block max-h-80 w-auto max-w-full bg-black object-contain"
+          />
+        ) : (
+          <img
+            ref={imgRef}
+            src={src}
+            alt="Crop preview"
+            draggable={false}
+            className="block max-h-80 w-auto max-w-full object-contain"
+          />
+        )}
 
         {/* Dimmed outside masks */}
         <div className="pointer-events-none absolute inset-x-0 top-0 bg-black/50" style={{ height: `${margins.top}%` }} />

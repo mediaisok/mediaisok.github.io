@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mediaisok-v1';
+const CACHE_NAME = 'mediaisok-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
